@@ -1,7 +1,30 @@
+# Android & Gradle build outputs
 *.iml
+*.apk
+*.aab
+*.ap_
 .gradle
+.gradle/
 .kotlin
+build/
+/build
+app/build/
+/captures
+.externalNativeBuild
+.cxx
+
+# Signing keys & local secrets (NEVER commit)
+*.jks
+*.keystore
+debug.keystore
+release.keystore
+my-upload-key.jks
+local.properties
 /local.properties
+.env
+app/google-services.json
+
+# IDE & OS files
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -9,14 +32,10 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
-.env
-debug.keystore
 .android-preview/
+
+# CI output staging
+dist/
 
 # Firebase emulator debug logs
 *-debug.log

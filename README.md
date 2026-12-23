@@ -3,7 +3,9 @@
   <h1>𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑</h1>
   <p><strong>Autonomous Android AI Platform — Cloud, Multi-Provider, Hybrid RAG & On-Device Inference</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Platform-Android%20(Kotlin%20%2B%20Compose)-22D3EE?style=for-the-badge" alt="Android" />
+    <a href="https://github.com/OWNER/REPO/actions/workflows/android-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/OWNER/REPO/android-release.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI%20Build" alt="Workflow Status" /></a>
+    <a href="https://github.com/OWNER/REPO/releases/latest"><img src="https://img.shields.io/github/v/release/OWNER/REPO?style=for-the-badge&logo=android&logoColor=white&label=Latest%20Release&color=22D3EE" alt="Latest Release" /></a>
+    <a href="https://github.com/OWNER/REPO/releases/latest"><img src="https://img.shields.io/badge/Download-Direct%20APK-34D399?style=for-the-badge&logo=android&logoColor=white" alt="Direct APK Download" /></a>
     <img src="https://img.shields.io/badge/AI-Gemini%20%7C%20Ollama%20%7C%20OpenAI%20%7C%20llama.cpp-818CF8?style=for-the-badge" alt="AI Engines" />
     <img src="https://img.shields.io/badge/License-MIT-34D399?style=for-the-badge" alt="License" />
   </p>
@@ -97,6 +99,44 @@ FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js
 - **OpenAI / OpenRouter / Groq / vLLM / LiteLLM:** Enter Base URL and API key inside **Admin → Models** (stored strictly locally in app DataStore, never bundled in APK).
 - **Web Search:** DuckDuckGo Instant Answer works out of the box with no key. Brave / Tavily / SearXNG endpoints & keys are configured in **Admin → Web**.
 - **llama.cpp Native Inference:** Import `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` via SAF in **Admin → Branding** and pair with a compiled native `libllama.so` JNI module for offline token generation (`use_mmap = true`).
+
+---
+
+## Automated GitHub Releases & CI/CD
+
+Every push to `main`, version tag (`v*.*.*`), or manual **Actions → Android Release Build & Publish** run automatically builds a minified, resource-shrunk APK (`GLOCK_YOUSIVAR-<version>-release.apk`), generates `SHA256SUMS.txt`, uploads workflow artifacts, and publishes a bilingual (Arabic + English) **GitHub Release** with attached APK assets.
+
+> **Badge URLs:** Replace `OWNER/REPO` in the badges at the top of this file with your GitHub username and repository name after syncing.
+
+### Required GitHub Secrets
+
+Configure these under **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret Name | Required | Description |
+| --- | :---: | --- |
+| `GOOGLE_SERVICES_JSON` | Recommended | Full JSON contents of `app/google-services.json` from Firebase Console (written during CI; never committed to Git). |
+| `KEYSTORE_BASE64` | Optional (fallback included) | Base64-encoded release keystore (`.jks` / `.keystore`). If omitted, CI generates a temporary self-signed keystore so builds still succeed. |
+| `KEYSTORE_PASSWORD` | Required with `KEYSTORE_BASE64` | Password for the release keystore store (`storePassword`). |
+| `KEY_ALIAS` | Required with `KEYSTORE_BASE64` | Key alias inside the keystore (if different from `upload`, CI safely aligns the ephemeral copy's alias while keeping identical keys & SHA fingerprints). |
+| `KEY_PASSWORD` | Required with `KEYSTORE_BASE64` | Password for the signing key (`keyPassword`). |
+
+Generate `KEYSTORE_BASE64` locally without committing your keystore:
+```bash
+# macOS / Linux
+base64 -w 0 release.keystore > keystore.b64
+# Windows (PowerShell)
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Content keystore.b64
+```
+
+### Triggering Releases
+- **Push to `main`:** Publishes a pre-release tagged `nightly-<run_number>` (`GLOCK_YOUSIVAR-1.0.<run_number>-release.apk`).
+- **Push version tag (`git tag v1.2.0 && git push origin v1.2.0`):** Publishes a full latest release tagged `v1.2.0`.
+- **Manual run:** **Actions → Run workflow** with an optional custom version input.
+
+### Signing Note & Compatibility
+- The existing `signingConfigs` (`release` and `debugConfig`) in `app/build.gradle.kts` remain preserved for compatibility with local and cloud builders.
+- The workflow exports both `KEYSTORE_FILE`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`/`KEY_PASSWORD` and `KEYSTORE_PATH`/`STORE_PASSWORD`/`KEY_PASSWORD`.
+- Gradle Wrapper remains pinned to **Gradle 9.3.1** (required for **AGP 9.1.1**).
 
 ---
 
