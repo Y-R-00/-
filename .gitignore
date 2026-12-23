@@ -39,3 +39,11 @@ dist/
 
 # Firebase emulator debug logs
 *-debug.log
+
+# Explicitly keep Gradle wrapper files committed
+!gradlew
+!gradlew.bat
+!gradle/
+!gradle/wrapper/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties

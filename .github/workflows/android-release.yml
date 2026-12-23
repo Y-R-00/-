@@ -59,9 +59,10 @@ jobs:
           # NOTE: Pure Kotlin/Compose build — NDK/CMake is intentionally omitted for speed & reliability.
           # Enable NDK/CMake only if a native llama.cpp C++ module is added to Gradle later.
 
-      - name: Set up Gradle cache
+      - name: Set up Gradle & cache
         uses: gradle/actions/setup-gradle@v4
         with:
+          gradle-version: '9.3.1'
           cache-read-only: false
 
       - name: Compute version & release metadata
@@ -207,13 +208,61 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x gradlew
+
+          # Verify Android project root structure (no local.properties required in CI)
+          for required_file in settings.gradle.kts build.gradle.kts app/build.gradle.kts; do
+            if [[ ! -f "${required_file}" ]]; then
+              echo "::error::Required Gradle file missing at repository root: ${required_file}"
+              exit 1
+            fi
+          done
+
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "${SDK_PATH}" || ! -d "${SDK_PATH}" ]]; then
+            echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not configured."
+            exit 1
+          fi
+          echo "Using Android SDK at: ${SDK_PATH}"
+
+          # Determine Gradle version matching AGP 9.1.1 (from wrapper properties or default 9.3.1)
+          GRADLE_VER="9.3.1"
+          if [[ -f gradle/wrapper/gradle-wrapper.properties ]]; then
+            DETECTED_VER="$(grep -oE 'gradle-[0-9]+(\.[0-9]+)+-bin\.zip' gradle/wrapper/gradle-wrapper.properties | head -n 1 | sed -E 's/^gradle-([0-9.]+)-bin\.zip$/\1/' || true)"
+            if [[ -n "${DETECTED_VER}" ]]; then
+              GRADLE_VER="${DETECTED_VER}"
+            fi
+          fi
+
+          # Resilient Gradle command resolution (handles missing gradlew / gradle-wrapper.jar cleanly)
+          GRADLE_CMD=""
+          if [[ -f ./gradlew && -f gradle/wrapper/gradle-wrapper.jar ]]; then
+            sed -i 's/\r$//' gradlew
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+            echo "Using repository Gradle wrapper (${GRADLE_CMD})."
+          else
+            echo "::warning::Gradle wrapper (gradlew or gradle/wrapper/gradle-wrapper.jar) not found; bootstrapping Gradle ${GRADLE_VER}."
+            if command -v gradle > /dev/null 2>&1; then
+              if gradle wrapper --gradle-version "${GRADLE_VER}" --no-daemon && [[ -f ./gradlew ]]; then
+                sed -i 's/\r$//' gradlew
+                chmod +x gradlew
+                GRADLE_CMD="./gradlew"
+                echo "Generated Gradle wrapper (${GRADLE_VER}) and enabled executable bit."
+              else
+                echo "::warning::Wrapper generation failed; falling back directly to 'gradle' command."
+                GRADLE_CMD="gradle"
+              fi
+            else
+              echo "::error::Neither ./gradlew nor system 'gradle' command is available."
+              exit 1
+            fi
+          fi
 
           mkdir -p dist
           VERSION_NAME="${{ steps.meta.outputs.version_name }}"
           VERSION_CODE="${{ steps.meta.outputs.version_code }}"
 
-          if ./gradlew clean assembleRelease \
+          if "${GRADLE_CMD}" clean assembleRelease \
             -PversionName="${VERSION_NAME}" \
             -PversionCode="${VERSION_CODE}" \
             --stacktrace; then
@@ -226,7 +275,7 @@ jobs:
             BUILD_VARIANT="release"
           else
             echo "::warning::assembleRelease failed; attempting assembleDebug fallback to produce an installable CI artifact."
-            ./gradlew assembleDebug \
+            "${GRADLE_CMD}" assembleDebug \
               -PversionName="${VERSION_NAME}" \
               -PversionCode="${VERSION_CODE}" \
               --stacktrace
