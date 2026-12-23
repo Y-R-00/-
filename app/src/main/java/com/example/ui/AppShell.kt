@@ -80,7 +80,6 @@ enum class AppDestination(val icon: ImageVector, val testTag: String) {
 fun AppShell(
     vm: AppViewModel,
     strings: AppStrings,
-    onReplayVideo: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -101,8 +100,8 @@ fun AppShell(
         }
     }
 
-    // Pending approval gate
-    if (profile?.parsedRole() == UserRole.PENDING) {
+    // Pending approval gate (cloud accounts only)
+    if (!vm.isGuestMode && profile?.parsedRole() == UserRole.PENDING) {
         PendingApprovalScreen(
             strings = strings,
             email = profile?.email.orEmpty(),
@@ -112,7 +111,7 @@ fun AppShell(
         return
     }
 
-    val isAdmin = profile?.parsedRole() == UserRole.ADMIN
+    val isAdmin = !vm.isGuestMode && profile?.parsedRole() == UserRole.ADMIN
     val destinations = remember(isAdmin) {
         buildList {
             add(AppDestination.CHAT)
@@ -150,12 +149,22 @@ fun AppShell(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OfficialBrandAvatar(size = 32.dp, glowBorder = true)
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = AppConstants.BRAND_DISPLAY,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column {
+                                Text(
+                                    text = AppConstants.BRAND_DISPLAY,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (vm.isGuestMode) {
+                                    Text(
+                                        text = strings.guestModeBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     },
                     actions = {
@@ -178,7 +187,10 @@ fun AppShell(
                             onClick = onSignOut,
                             modifier = Modifier.testTag("top_signout_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = strings.signOut)
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = if (vm.isGuestMode) strings.signInWithGoogle else strings.signOut
+                            )
                         }
                     }
                 )
@@ -236,7 +248,6 @@ fun AppShell(
                             AppDestination.DEVELOPER -> DeveloperInfoScreen(
                                 strings = strings,
                                 prefs = prefs,
-                                onReplayVideo = onReplayVideo,
                                 onToast = { vm.showToast(it) }
                             )
                         }

@@ -129,10 +129,11 @@ class ExternalProvidersClient {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Ollama ($base) HTTP ${resp.code}")
-                    val reader = BufferedReader(InputStreamReader(resp.body!!.byteStream()))
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val trimmed = line!!.trim()
+                    val stream = resp.body?.byteStream() ?: throw IllegalStateException("Ollama ($base) returned empty body")
+                    val reader = BufferedReader(InputStreamReader(stream))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        val trimmed = line.trim()
                         if (trimmed.isEmpty()) continue
                         val obj = JSONObject(trimmed)
                         val chunk = obj.optJSONObject("message")?.optString("content").orEmpty()
@@ -193,10 +194,11 @@ class ExternalProvidersClient {
                 val errBody = resp.body?.string().orEmpty().take(240)
                 throw IllegalStateException("Provider HTTP ${resp.code}: $errBody")
             }
-            val reader = BufferedReader(InputStreamReader(resp.body!!.byteStream()))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                val trimmed = line!!.trim()
+            val stream = resp.body?.byteStream() ?: throw IllegalStateException("Provider returned empty body")
+            val reader = BufferedReader(InputStreamReader(stream))
+            while (true) {
+                val line = reader.readLine() ?: break
+                val trimmed = line.trim()
                 if (!trimmed.startsWith("data:")) continue
                 val data = trimmed.removePrefix("data:").trim()
                 if (data == "[DONE]") return@flow

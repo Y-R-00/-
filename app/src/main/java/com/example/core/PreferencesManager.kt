@@ -17,7 +17,6 @@ data class LocalAppPrefs(
     val darkMode: Boolean = true,
     val isArabic: Boolean = false,
     val accentPreset: AccentPreset = AccentPreset.CYAN,
-    val welcomeVideoSeen: Boolean = false,
     val activeModelId: String = AppConstants.GEMINI_PRIMARY_MODEL,
     val ragEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
@@ -47,7 +46,6 @@ class PreferencesManager(private val context: Context) {
         val DARK_MODE = booleanPreferencesKey("dark_mode")
         val IS_ARABIC = booleanPreferencesKey("is_arabic")
         val ACCENT = stringPreferencesKey("accent_preset")
-        val VIDEO_SEEN = booleanPreferencesKey("welcome_video_seen")
         val ACTIVE_MODEL = stringPreferencesKey("active_model_id")
         val RAG_ENABLED = booleanPreferencesKey("rag_enabled")
         val WEB_SEARCH_ENABLED = booleanPreferencesKey("web_search_enabled")
@@ -74,7 +72,6 @@ class PreferencesManager(private val context: Context) {
             darkMode = p[Keys.DARK_MODE] ?: true,
             isArabic = p[Keys.IS_ARABIC] ?: false,
             accentPreset = accent,
-            welcomeVideoSeen = p[Keys.VIDEO_SEEN] ?: false,
             activeModelId = p[Keys.ACTIVE_MODEL] ?: AppConstants.GEMINI_PRIMARY_MODEL,
             ragEnabled = p[Keys.RAG_ENABLED] ?: true,
             webSearchEnabled = p[Keys.WEB_SEARCH_ENABLED] ?: false,
@@ -105,10 +102,6 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setAccent(preset: AccentPreset) {
         context.dataStore.edit { it[Keys.ACCENT] = preset.name }
-    }
-
-    suspend fun setWelcomeVideoSeen(seen: Boolean) {
-        context.dataStore.edit { it[Keys.VIDEO_SEEN] = seen }
     }
 
     suspend fun setActiveModel(modelId: String) {

@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,9 +26,10 @@ import com.example.ui.AppViewModel
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.performSignOut
 import com.example.ui.theme.GlockYousivarTheme
-import com.example.ui.welcome.WelcomeVideoScreen
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
@@ -35,7 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure Firebase App Check with launch intent before UI or ViewModels
+        // STEP 1: Configure Firebase App Check safely before UI or ViewModels
         configureAppCheck(this, intent)
 
         // STEP 2: Enable Edge-to-Edge layout
@@ -47,67 +49,84 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val prefs by prefsManager.prefsFlow.collectAsStateWithLifecycle(initialValue = LocalAppPrefs())
             val strings = remember(prefs.isArabic) { AppStrings(isArabic = prefs.isArabic) }
-            var showWelcomeVideo by remember { mutableStateOf<Boolean?>(null) }
-
-            val shouldShowVideo = showWelcomeVideo ?: !prefs.welcomeVideoSeen
+            val firebaseReady = remember {
+                runCatching { FirebaseApp.getApps(applicationContext).isNotEmpty() }.getOrDefault(false)
+            }
 
             GlockYousivarTheme(
                 darkTheme = prefs.darkMode,
                 isArabic = prefs.isArabic,
                 accentPreset = prefs.accentPreset
             ) {
-                var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-                DisposableEffect(Unit) {
-                    val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
-                    Firebase.auth.addAuthStateListener(listener)
-                    onDispose { Firebase.auth.removeAuthStateListener(listener) }
+                var currentUser by remember {
+                    mutableStateOf<FirebaseUser?>(
+                        if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+                    )
+                }
+                var isGuestMode by remember { mutableStateOf(false) }
+
+                DisposableEffect(firebaseReady) {
+                    if (!firebaseReady) return@DisposableEffect onDispose {}
+                    val auth = runCatching { Firebase.auth }
+                        .onFailure { Log.e("MainActivity", "FirebaseAuth unavailable", it) }
+                        .getOrNull() ?: return@DisposableEffect onDispose {}
+                    val listener = FirebaseAuth.AuthStateListener { fa ->
+                        currentUser = fa.currentUser
+                        if (fa.currentUser != null) isGuestMode = false
+                    }
+                    auth.addAuthStateListener(listener)
+                    onDispose { auth.removeAuthStateListener(listener) }
                 }
 
+                val activeUser = currentUser
                 when {
-                    shouldShowVideo -> {
-                        WelcomeVideoScreen(
-                            strings = strings,
-                            onContinue = {
-                                showWelcomeVideo = false
-                                scope.launch { prefsManager.setWelcomeVideoSeen(true) }
-                            }
-                        )
-                    }
-                    currentUser == null -> {
+                    activeUser == null && !isGuestMode -> {
                         AuthScreen(
                             strings = strings,
                             darkTheme = prefs.darkMode,
                             onToggleTheme = { scope.launch { prefsManager.setDarkMode(!prefs.darkMode) } },
                             onToggleLanguage = { scope.launch { prefsManager.setArabic(!prefs.isArabic) } },
-                            onReplayVideo = { showWelcomeVideo = true },
-                            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                            onAuthSuccess = {
+                                currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                                isGuestMode = false
+                            },
+                            onContinueAsGuest = {
+                                isGuestMode = true
+                            }
                         )
                     }
                     else -> {
-                        val uid = currentUser!!.uid
-                        key(uid) {
+                        val sessionUid = activeUser?.uid ?: "local_guest"
+                        val guestActive = activeUser == null && isGuestMode
+                        key(sessionUid, guestActive) {
                             val vm: AppViewModel = viewModel(
-                                key = uid,
+                                key = "$sessionUid:$guestActive",
                                 factory = viewModelFactory {
                                     initializer {
                                         AppViewModel(
                                             context = applicationContext,
-                                            currentUserId = uid,
-                                            prefsManager = prefsManager
+                                            currentUserId = sessionUid,
+                                            prefsManager = prefsManager,
+                                            isGuestMode = guestActive
                                         )
                                     }
                                 }
                             )
-                            val credentialManager = remember { CredentialManager.create(this@MainActivity) }
+                            val credentialManager = remember {
+                                runCatching { CredentialManager.create(this@MainActivity) }.getOrNull()
+                            }
                             AppShell(
                                 vm = vm,
                                 strings = strings,
-                                onReplayVideo = { showWelcomeVideo = true },
                                 onSignOut = {
-                                    performSignOut(
-                                        credentialManager = credentialManager,
-                                        scope = scope
-                                    )
+                                    if (guestActive) {
+                                        isGuestMode = false
+                                    } else {
+                                        performSignOut(
+                                            credentialManager = credentialManager,
+                                            scope = scope
+                                        )
+                                    }
                                 }
                             )
                         }

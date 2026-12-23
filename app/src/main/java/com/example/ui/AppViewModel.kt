@@ -78,7 +78,8 @@ class AppViewModel(
     private val context: Context,
     private val currentUserId: String,
     val prefsManager: PreferencesManager,
-    private val repo: FirestoreRepository = FirestoreRepository(context),
+    val isGuestMode: Boolean = false,
+    private val repo: FirestoreRepository? = if (isGuestMode) null else runCatching { FirestoreRepository(context) }.getOrNull(),
     private val orchestrator: AiOrchestrator = AiOrchestrator(context),
     private val ragDb: LocalRagDatabase = LocalRagDatabase.getInstance(context),
     val externalClient: ExternalProvidersClient = ExternalProvidersClient(),
@@ -112,6 +113,12 @@ class AppViewModel(
 
     private var activeStreamJob: Job? = null
 
+    private val _localChats = MutableStateFlow<List<ChatSession>>(emptyList())
+    private val _localMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    private val _localPrompts = MutableStateFlow<List<PromptTemplate>>(emptyList())
+    private val _localKbs = MutableStateFlow<List<KnowledgeBaseMeta>>(emptyList())
+    private val _localSettings = MutableStateFlow(PlatformSettings())
+
     val prefs: StateFlow<LocalAppPrefs> = prefsManager.prefsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LocalAppPrefs())
 
@@ -125,33 +132,39 @@ class AppViewModel(
             emit(fallback)
         }
 
-    val userProfile: StateFlow<UserProfile?> = repo.observeCurrentUserProfile(currentUserId)
-        .catch(safeCatchFlow("UserProfile", null))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+    val userProfile: StateFlow<UserProfile?> = (
+        repo?.observeCurrentUserProfile(currentUserId)?.catch(safeCatchFlow("UserProfile", null))
+            ?: flowOf(UserProfile(id = currentUserId, userId = currentUserId, email = "local@device", displayName = "Guest", role = UserRole.USER.name))
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
-    val platformSettings: StateFlow<PlatformSettings> = repo.observePlatformSettings(currentUserId)
-        .catch(safeCatchFlow("PlatformSettings", PlatformSettings()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), PlatformSettings())
+    val platformSettings: StateFlow<PlatformSettings> = (
+        repo?.observePlatformSettings(currentUserId)?.catch(safeCatchFlow("PlatformSettings", PlatformSettings()))
+            ?: _localSettings
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), PlatformSettings())
 
-    val chats: StateFlow<List<ChatSession>> = repo.observeChats(currentUserId)
-        .catch(safeCatchFlow("Chats", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val chats: StateFlow<List<ChatSession>> = (
+        repo?.observeChats(currentUserId)?.catch(safeCatchFlow("Chats", emptyList()))
+            ?: _localChats
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val messages: StateFlow<List<ChatMessage>> = _currentChatId
         .flatMapLatest { chatId ->
             if (chatId.isNullOrBlank()) flowOf(emptyList())
-            else repo.observeMessages(currentUserId, chatId)
-                .catch(safeCatchFlow("Messages", emptyList()))
+            else repo?.observeMessages(currentUserId, chatId)
+                ?.catch(safeCatchFlow("Messages", emptyList()))
+                ?: _localMessages.flatMapLatest { map -> flowOf(map[chatId].orEmpty()) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val prompts: StateFlow<List<PromptTemplate>> = repo.observePrompts(currentUserId)
-        .catch(safeCatchFlow("Prompts", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val prompts: StateFlow<List<PromptTemplate>> = (
+        repo?.observePrompts(currentUserId)?.catch(safeCatchFlow("Prompts", emptyList()))
+            ?: _localPrompts
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val knowledgeBases: StateFlow<List<KnowledgeBaseMeta>> = repo.observeKnowledgeBases(currentUserId)
-        .catch(safeCatchFlow("KnowledgeBases", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val knowledgeBases: StateFlow<List<KnowledgeBaseMeta>> = (
+        repo?.observeKnowledgeBases(currentUserId)?.catch(safeCatchFlow("KnowledgeBases", emptyList()))
+            ?: _localKbs
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val activeKbDocs: StateFlow<List<RagDocumentEntity>> = _activeKbId
         .flatMapLatest { kbId ->
@@ -160,30 +173,37 @@ class AppViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val groups: StateFlow<List<WorkGroup>> = repo.observeGroups(currentUserId)
-        .catch(safeCatchFlow("Groups", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val groups: StateFlow<List<WorkGroup>> = (
+        repo?.observeGroups(currentUserId)?.catch(safeCatchFlow("Groups", emptyList()))
+            ?: flowOf(emptyList())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val customModels: StateFlow<List<CustomModelConfig>> = repo.observeCustomModels(currentUserId)
-        .catch(safeCatchFlow("CustomModels", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val customModels: StateFlow<List<CustomModelConfig>> = (
+        repo?.observeCustomModels(currentUserId)?.catch(safeCatchFlow("CustomModels", emptyList()))
+            ?: flowOf(emptyList())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val leaderboard: StateFlow<List<LeaderboardStat>> = repo.observeLeaderboard(currentUserId)
-        .catch(safeCatchFlow("Leaderboard", emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val leaderboard: StateFlow<List<LeaderboardStat>> = (
+        repo?.observeLeaderboard(currentUserId)?.catch(safeCatchFlow("Leaderboard", emptyList()))
+            ?: flowOf(emptyList())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val allUsers: StateFlow<List<UserProfile>> = userProfile
         .flatMapLatest { prof ->
-            if (prof?.parsedRole() == UserRole.ADMIN) {
-                repo.observeAllUsers(currentUserId).catch(safeCatchFlow("AllUsers", emptyList()))
+            val r = repo
+            if (r != null && prof?.parsedRole() == UserRole.ADMIN) {
+                r.observeAllUsers(currentUserId).catch(safeCatchFlow("AllUsers", emptyList()))
             } else flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val evaluations: StateFlow<List<EvaluationEntry>> = userProfile
         .flatMapLatest { prof ->
-            val isAdmin = prof?.parsedRole() == UserRole.ADMIN
-            repo.observeEvaluations(currentUserId, isAdmin).catch(safeCatchFlow("Evaluations", emptyList()))
+            val r = repo
+            if (r != null) {
+                val isAdmin = prof?.parsedRole() == UserRole.ADMIN
+                r.observeEvaluations(currentUserId, isAdmin).catch(safeCatchFlow("Evaluations", emptyList()))
+            } else flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -191,12 +211,13 @@ class AppViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
-        refreshUserProfile()
+        if (!isGuestMode) refreshUserProfile()
     }
 
     fun refreshUserProfile() {
+        val r = repo ?: return
         viewModelScope.launch {
-            repo.ensureCurrentUserProfile().onFailure { e ->
+            r.ensureCurrentUserProfile().onFailure { e ->
                 log("ERROR", "Auth", "Profile sync failed: ${e.message}")
             }
         }
@@ -279,25 +300,48 @@ class AppViewModel(
             _streamState.value = StreamState.Loading
 
             val chatId = _currentChatId.value ?: run {
-                val created = repo.createChat(
-                    title = promptToSend.take(48),
-                    modelId = activePrefs.activeModelId
-                ).getOrElse { e ->
-                    _streamState.value = StreamState.Error(e.localizedMessage ?: "Failed to create chat session.")
-                    return@launch
+                val r = repo
+                val created = if (r != null) {
+                    r.createChat(
+                        title = promptToSend.take(48),
+                        modelId = activePrefs.activeModelId
+                    ).getOrElse { e ->
+                        _streamState.value = StreamState.Error(e.localizedMessage ?: "Failed to create chat session.")
+                        return@launch
+                    }
+                } else {
+                    val localId = "local_${System.currentTimeMillis()}"
+                    _localChats.value = listOf(
+                        ChatSession(id = localId, userId = currentUserId, title = promptToSend.take(48), modelId = activePrefs.activeModelId)
+                    ) + _localChats.value
+                    localId
                 }
                 _currentChatId.value = created
                 created
             }
 
             val historySnapshot = messages.value.map { ChatTurn(it.role, it.content) }
-            repo.addMessage(
-                chatId = chatId,
-                role = "user",
-                content = promptToSend,
-                modelId = activePrefs.activeModelId,
-                hasImage = attachedBitmap != null
-            )
+            val r = repo
+            if (r != null) {
+                r.addMessage(
+                    chatId = chatId,
+                    role = "user",
+                    content = promptToSend,
+                    modelId = activePrefs.activeModelId,
+                    hasImage = attachedBitmap != null
+                )
+            } else {
+                val userMsg = ChatMessage(
+                    id = "m_${System.currentTimeMillis()}_u",
+                    userId = currentUserId,
+                    role = "user",
+                    content = promptToSend,
+                    modelId = activePrefs.activeModelId,
+                    hasImage = attachedBitmap != null
+                )
+                val updated = _localMessages.value[chatId].orEmpty() + userMsg
+                _localMessages.value = _localMessages.value + (chatId to updated)
+            }
 
             val accumulated = StringBuilder()
             var latestCitations: String? = null
@@ -327,14 +371,31 @@ class AppViewModel(
                 val finalContent = accumulated.toString().trim()
                 if (finalContent.isNotEmpty()) {
                     val elapsed = System.currentTimeMillis() - startMs
-                    repo.addMessage(
-                        chatId = chatId,
-                        role = "assistant",
-                        content = finalContent,
-                        modelId = usedModel,
-                        citationsText = latestCitations,
-                        latencyMs = elapsed
-                    )
+                    if (r != null) {
+                        r.addMessage(
+                            chatId = chatId,
+                            role = "assistant",
+                            content = finalContent,
+                            modelId = usedModel,
+                            citationsText = latestCitations,
+                            latencyMs = elapsed
+                        )
+                    } else {
+                        val aiMsg = ChatMessage(
+                            id = "m_${System.currentTimeMillis()}_a",
+                            userId = currentUserId,
+                            role = "assistant",
+                            content = finalContent,
+                            modelId = usedModel,
+                            citationsText = latestCitations,
+                            latencyMs = elapsed
+                        )
+                        val updated = _localMessages.value[chatId].orEmpty() + aiMsg
+                        _localMessages.value = _localMessages.value + (chatId to updated)
+                        _localChats.value = _localChats.value.map {
+                            if (it.id == chatId) it.copy(previewText = finalContent.replace("\n", " ").take(120), messageCount = updated.size.toLong()) else it
+                        }
+                    }
                     log("INFO", "Chat", "Reply via $usedModel in ${elapsed}ms (${finalContent.length} chars)")
                 } else {
                     _streamState.value = StreamState.Error("Model returned an empty response.")
@@ -353,47 +414,84 @@ class AppViewModel(
     }
 
     fun togglePinChat(chat: ChatSession) {
-        viewModelScope.launch { repo.updateChatMeta(chat.id, pinned = !chat.pinned) }
+        val r = repo
+        if (r != null) viewModelScope.launch { r.updateChatMeta(chat.id, pinned = !chat.pinned) }
+        else _localChats.value = _localChats.value.map { if (it.id == chat.id) it.copy(pinned = !it.pinned) else it }
     }
 
     fun toggleArchiveChat(chat: ChatSession) {
-        viewModelScope.launch { repo.updateChatMeta(chat.id, archived = !chat.archived) }
+        val r = repo
+        if (r != null) viewModelScope.launch { r.updateChatMeta(chat.id, archived = !chat.archived) }
+        else _localChats.value = _localChats.value.map { if (it.id == chat.id) it.copy(archived = !it.archived) else it }
     }
 
     fun renameChat(chat: ChatSession, newTitle: String) {
         if (newTitle.isBlank()) return
-        viewModelScope.launch { repo.updateChatMeta(chat.id, title = newTitle) }
+        val r = repo
+        if (r != null) viewModelScope.launch { r.updateChatMeta(chat.id, title = newTitle) }
+        else _localChats.value = _localChats.value.map { if (it.id == chat.id) it.copy(title = newTitle.trim()) else it }
     }
 
     fun deleteChat(chatId: String) {
-        viewModelScope.launch {
-            repo.deleteChat(chatId)
+        val r = repo
+        if (r != null) {
+            viewModelScope.launch {
+                r.deleteChat(chatId)
+                if (_currentChatId.value == chatId) _currentChatId.value = null
+            }
+        } else {
+            _localChats.value = _localChats.value.filterNot { it.id == chatId }
+            _localMessages.value = _localMessages.value - chatId
             if (_currentChatId.value == chatId) _currentChatId.value = null
         }
     }
 
     fun rateMessage(msg: ChatMessage, rating: Long, tags: List<String> = emptyList(), comment: String = "") {
         val cid = _currentChatId.value ?: return
-        viewModelScope.launch {
-            repo.rateMessage(cid, msg.id, rating)
-            val modelLabel = availableModels().firstOrNull { it.id == msg.modelId }?.displayName ?: msg.modelId
-            repo.submitEvaluation(msg.modelId, modelLabel, rating, tags, comment)
-            showToast(if (prefs.value.isArabic) "تم حفظ التقييم" else "Feedback saved")
+        val r = repo
+        if (r != null) {
+            viewModelScope.launch {
+                r.rateMessage(cid, msg.id, rating)
+                val modelLabel = availableModels().firstOrNull { it.id == msg.modelId }?.displayName ?: msg.modelId
+                r.submitEvaluation(msg.modelId, modelLabel, rating, tags, comment)
+                showToast(if (prefs.value.isArabic) "تم حفظ التقييم" else "Feedback saved")
+            }
+        } else {
+            _localMessages.value = _localMessages.value + (
+                cid to _localMessages.value[cid].orEmpty().map { if (it.id == msg.id) it.copy(rating = rating) else it }
+                )
+            showToast(if (prefs.value.isArabic) "تم حفظ التقييم محلياً" else "Feedback saved locally")
         }
     }
 
     // --- Prompts ---
 
     fun addPrompt(title: String, shortcut: String, body: String, category: String) {
-        viewModelScope.launch {
-            repo.savePrompt(title, shortcut, body, category, false)
-                .onSuccess { showToast(if (prefs.value.isArabic) "تم حفظ المطالبة" else "Prompt saved") }
-                .onFailure { showToast(it.localizedMessage ?: "Error") }
+        val r = repo
+        if (r != null) {
+            viewModelScope.launch {
+                r.savePrompt(title, shortcut, body, category, false)
+                    .onSuccess { showToast(if (prefs.value.isArabic) "تم حفظ المطالبة" else "Prompt saved") }
+                    .onFailure { showToast(it.localizedMessage ?: "Error") }
+            }
+        } else {
+            val cleanShortcut = shortcut.trim().let { if (it.startsWith("/")) it else "/$it" }
+            _localPrompts.value = _localPrompts.value + PromptTemplate(
+                id = "lp_${System.currentTimeMillis()}",
+                userId = currentUserId,
+                title = title.trim(),
+                shortcut = cleanShortcut,
+                body = body.trim(),
+                category = category.trim().ifBlank { "General" }
+            )
+            showToast(if (prefs.value.isArabic) "تم حفظ المطالبة محلياً" else "Prompt saved locally")
         }
     }
 
     fun deletePrompt(promptId: String) {
-        viewModelScope.launch { repo.deletePrompt(promptId) }
+        val r = repo
+        if (r != null) viewModelScope.launch { r.deletePrompt(promptId) }
+        else _localPrompts.value = _localPrompts.value.filterNot { it.id == promptId }
     }
 
     // --- RAG & Knowledge Base ---
@@ -402,13 +500,29 @@ class AppViewModel(
 
     fun createKb(name: String, description: String) {
         val s = platformSettings.value
-        viewModelScope.launch {
-            repo.createKnowledgeBase(name, description, s.ragEmbeddingEngine, s.ragChunkSize, s.ragChunkOverlap)
-                .onSuccess { id ->
-                    _activeKbId.value = id
-                    showToast(if (prefs.value.isArabic) "تم إنشاء قاعدة المعرفة" else "Knowledge base created")
-                }
-                .onFailure { showToast(it.localizedMessage ?: "Error") }
+        val r = repo
+        if (r != null) {
+            viewModelScope.launch {
+                r.createKnowledgeBase(name, description, s.ragEmbeddingEngine, s.ragChunkSize, s.ragChunkOverlap)
+                    .onSuccess { id ->
+                        _activeKbId.value = id
+                        showToast(if (prefs.value.isArabic) "تم إنشاء قاعدة المعرفة" else "Knowledge base created")
+                    }
+                    .onFailure { showToast(it.localizedMessage ?: "Error") }
+            }
+        } else {
+            val localId = "kb_${System.currentTimeMillis()}"
+            _localKbs.value = _localKbs.value + KnowledgeBaseMeta(
+                id = localId,
+                userId = currentUserId,
+                name = name.trim(),
+                description = description.trim(),
+                embeddingEngine = s.ragEmbeddingEngine,
+                chunkSize = s.ragChunkSize,
+                chunkOverlap = s.ragChunkOverlap
+            )
+            _activeKbId.value = localId
+            showToast(if (prefs.value.isArabic) "تم إنشاء قاعدة المعرفة محلياً" else "Knowledge base created locally")
         }
     }
 
@@ -416,7 +530,8 @@ class AppViewModel(
         viewModelScope.launch {
             ragDb.ragDao().deleteChunksForKb(kbId)
             ragDb.ragDao().deleteDocumentsForKb(kbId)
-            repo.deleteKnowledgeBase(kbId)
+            repo?.deleteKnowledgeBase(kbId)
+            if (repo == null) _localKbs.value = _localKbs.value.filterNot { it.id == kbId }
             if (_activeKbId.value == kbId) _activeKbId.value = null
         }
     }
@@ -453,7 +568,11 @@ class AppViewModel(
                 )
                 val allChunks = ragDb.ragDao().getChunksForKb(kb.id)
                 val allDocs = allChunks.map { it.documentName }.distinct().size
-                repo.updateKnowledgeBaseCounts(kb.id, allDocs.toLong(), allChunks.size.toLong())
+                val r = repo
+                if (r != null) r.updateKnowledgeBaseCounts(kb.id, allDocs.toLong(), allChunks.size.toLong())
+                else _localKbs.value = _localKbs.value.map {
+                    if (it.id == kb.id) it.copy(docCount = allDocs.toLong(), chunkCount = allChunks.size.toLong()) else it
+                }
                 log("INFO", "RAG", "Indexed $displayName -> $count chunks")
                 showToast("Indexed $displayName ($count chunks)")
             } catch (e: Exception) {
@@ -485,7 +604,11 @@ class AppViewModel(
             if (target != null) {
                 ragDb.ragDao().deleteChunksForKb(target)
                 ragDb.ragDao().deleteDocumentsForKb(target)
-                repo.updateKnowledgeBaseCounts(target, 0L, 0L)
+                val r = repo
+                if (r != null) r.updateKnowledgeBaseCounts(target, 0L, 0L)
+                else _localKbs.value = _localKbs.value.map {
+                    if (it.id == target) it.copy(docCount = 0L, chunkCount = 0L) else it
+                }
                 showToast(if (prefs.value.isArabic) "تم مسح الفهرس لإعادة البناء" else "Index cleared for rebuild")
             }
         }
@@ -528,64 +651,82 @@ class AppViewModel(
         val loserId = if (winnerId == state.modelAId) state.modelBId else state.modelAId
         val loserName = availableModels().firstOrNull { it.id == loserId }?.displayName ?: loserId
         viewModelScope.launch {
-            repo.submitEvaluation(winnerId, winnerName, 1L, listOf("arena"), "Arena winner", loserId, winnerId)
-            repo.submitEvaluation(loserId, loserName, 0L, listOf("arena"), "Arena runner-up", winnerId, winnerId)
+            val r = repo
+            if (r != null) {
+                r.submitEvaluation(winnerId, winnerName, 1L, listOf("arena"), "Arena winner", loserId, winnerId)
+                r.submitEvaluation(loserId, loserName, 0L, listOf("arena"), "Arena runner-up", winnerId, winnerId)
+                showToast(if (prefs.value.isArabic) "تم تسجيل الفائز في المتصدرين" else "Arena vote recorded!")
+            } else {
+                showToast(if (prefs.value.isArabic) "تم تسجيل التصويت محلياً (سجّل الدخول للمزامنة السحابية)" else "Vote recorded locally (Sign in to sync leaderboard)")
+            }
             _arenaState.value = state.copy(voted = true)
-            showToast(if (prefs.value.isArabic) "تم تسجيل الفائز في المتصدرين" else "Arena vote recorded!")
         }
     }
 
     // --- Admin Actions ---
 
     fun updateUserRole(targetUid: String, displayName: String, role: UserRole, groupIds: List<String>) {
+        val r = repo ?: return
         viewModelScope.launch {
-            repo.adminUpdateUser(targetUid, displayName, role, groupIds)
+            r.adminUpdateUser(targetUid, displayName, role, groupIds)
                 .onSuccess { showToast("User updated") }
                 .onFailure { showToast(it.localizedMessage ?: "Failed") }
         }
     }
 
     fun deleteUser(targetUid: String) {
+        val r = repo ?: return
         viewModelScope.launch {
-            repo.adminDeleteUser(targetUid)
+            r.adminDeleteUser(targetUid)
                 .onSuccess { showToast("User deleted") }
                 .onFailure { showToast(it.localizedMessage ?: "Failed") }
         }
     }
 
     fun saveGroup(group: WorkGroup) {
+        val r = repo ?: return
         viewModelScope.launch {
-            repo.saveGroup(group)
+            r.saveGroup(group)
                 .onSuccess { showToast("Group saved") }
                 .onFailure { showToast(it.localizedMessage ?: "Failed") }
         }
     }
 
     fun deleteGroup(groupId: String) {
-        viewModelScope.launch { repo.deleteGroup(groupId) }
+        val r = repo ?: return
+        viewModelScope.launch { r.deleteGroup(groupId) }
     }
 
     fun saveSettings(settings: PlatformSettings) {
-        viewModelScope.launch {
-            repo.savePlatformSettings(settings)
-                .onSuccess {
-                    _bannerDismissed.value = false
-                    showToast(if (prefs.value.isArabic) "تم حفظ إعدادات النظام" else "Platform settings saved")
-                }
-                .onFailure { showToast(it.localizedMessage ?: "Failed") }
+        val r = repo
+        if (r != null) {
+            viewModelScope.launch {
+                r.savePlatformSettings(settings)
+                    .onSuccess {
+                        _bannerDismissed.value = false
+                        showToast(if (prefs.value.isArabic) "تم حفظ إعدادات النظام" else "Platform settings saved")
+                    }
+                    .onFailure { showToast(it.localizedMessage ?: "Failed") }
+            }
+        } else {
+            _localSettings.value = settings
+            _bannerDismissed.value = false
+            showToast(if (prefs.value.isArabic) "تم حفظ الإعدادات محلياً" else "Settings saved locally")
         }
     }
 
     fun saveCustomModel(model: CustomModelConfig) {
+        val r = repo ?: return
         viewModelScope.launch {
-            repo.saveCustomModel(model)
+            r.saveCustomModel(model)
                 .onSuccess { showToast("Model saved") }
                 .onFailure { showToast(it.localizedMessage ?: "Failed") }
         }
     }
 
     fun deleteCustomModel(modelId: String) {
-        viewModelScope.launch { repo.deleteCustomModel(modelId) }
+        val r = repo ?: return
+        viewModelScope.launch { r.deleteCustomModel(modelId) }
     }
 
     fun discoverOllamaModels(urls: List<String>, loadBalance: Boolean) {
@@ -630,7 +771,7 @@ class AppViewModel(
             .joinToString("") { "%02x".format(it) }
         viewModelScope.launch {
             prefsManager.setApiKeyHash(sha)
-            repo.saveUserApiKeyHash(sha)
+            repo?.saveUserApiKeyHash(sha)
             showToast("API key generated (hash saved)")
         }
         return raw
@@ -655,7 +796,7 @@ class AppViewModel(
         })
         val chatsArr = JSONArray()
         for (c in chats.value) {
-            val msgs = repo.fetchAllMessagesForExport(c.id)
+            val msgs = repo?.fetchAllMessagesForExport(c.id) ?: _localMessages.value[c.id].orEmpty()
             chatsArr.put(JSONObject().apply {
                 put("title", c.title)
                 put("modelId", c.modelId)
@@ -682,15 +823,35 @@ class AppViewModel(
                 val root = JSONObject(jsonText)
                 val chatsArr = root.optJSONArray("chats") ?: JSONArray()
                 var imported = 0
+                val r = repo
                 for (i in 0 until chatsArr.length()) {
                     val obj = chatsArr.optJSONObject(i) ?: continue
                     val title = obj.optString("title", "Imported Chat")
                     val modelId = obj.optString("modelId", AppConstants.GEMINI_PRIMARY_MODEL)
-                    val cid = repo.createChat(title, modelId).getOrNull() ?: continue
                     val msgs = obj.optJSONArray("messages") ?: JSONArray()
-                    for (j in 0 until msgs.length()) {
-                        val m = msgs.optJSONObject(j) ?: continue
-                        repo.addMessage(cid, m.optString("role", "user"), m.optString("content"), m.optString("modelId", modelId))
+                    if (r != null) {
+                        val cid = r.createChat(title, modelId).getOrNull() ?: continue
+                        for (j in 0 until msgs.length()) {
+                            val m = msgs.optJSONObject(j) ?: continue
+                            r.addMessage(cid, m.optString("role", "user"), m.optString("content"), m.optString("modelId", modelId))
+                        }
+                    } else {
+                        val localId = "local_${System.currentTimeMillis()}_$i"
+                        val localMsgs = mutableListOf<ChatMessage>()
+                        for (j in 0 until msgs.length()) {
+                            val m = msgs.optJSONObject(j) ?: continue
+                            localMsgs.add(
+                                ChatMessage(
+                                    id = "m_${localId}_$j",
+                                    userId = currentUserId,
+                                    role = m.optString("role", "user"),
+                                    content = m.optString("content"),
+                                    modelId = m.optString("modelId", modelId)
+                                )
+                            )
+                        }
+                        _localChats.value = _localChats.value + ChatSession(id = localId, userId = currentUserId, title = title, modelId = modelId, messageCount = localMsgs.size.toLong())
+                        _localMessages.value = _localMessages.value + (localId to localMsgs)
                     }
                     imported++
                 }

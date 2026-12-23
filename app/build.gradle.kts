@@ -47,8 +47,6 @@ android {
     }
   }
 
-  val disableMinify = (project.findProperty("disableMinify") as String?)?.toBoolean() ?: false
-
   buildTypes {
     release {
       val disableMinify =

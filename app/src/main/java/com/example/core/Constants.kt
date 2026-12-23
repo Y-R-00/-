@@ -12,7 +12,6 @@ object AppConstants {
     const val BRAND_DISPLAY = "𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑"
     const val BRAND_ASCII = "Glock Yousivar"
     const val OFFICIAL_IMAGE_URL = "https://i.postimg.cc/mgF69RnC/yr-00.png"
-    const val WELCOME_VIDEO_URL = "https://files.catbox.moe/f7cxnk.mp4"
 
     const val BOOTSTRAP_ADMIN_EMAIL = "yousefshaheen818@gmail.com"
     const val DEVELOPER_NAME = "Yousef Shaheen"

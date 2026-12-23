@@ -28,13 +28,11 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +59,6 @@ import com.example.ui.components.StatusPill
 fun DeveloperInfoScreen(
     strings: AppStrings,
     prefs: LocalAppPrefs,
-    onReplayVideo: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,11 +125,6 @@ fun DeveloperInfoScreen(
                             Text(AppConstants.DEVELOPER_NAME, style = MaterialTheme.typography.titleMedium)
                         }
                         StatusPill("v1.0 • MIT License • AR / EN RTL", MaterialTheme.colorScheme.secondary)
-                        OutlinedButton(onClick = onReplayVideo, modifier = Modifier.testTag("dev_replay_video_button")) {
-                            Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.replayVideo)
-                        }
                     }
                 }
             }
