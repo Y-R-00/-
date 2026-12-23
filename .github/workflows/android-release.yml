@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional release version (e.g., 1.2.0). Leave blank to auto-generate.'
+        description: 'Optional release version (e.g. 1.0.8)'
         required: false
         type: string
 
@@ -22,7 +22,7 @@ concurrency:
 
 env:
   JAVA_VERSION: '17'
-  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8'
+  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8'
   APP_DISPLAY_NAME: '𝙶𝙻𝙾𝙲𝙺 𝚈𝙾𝚄𝚂𝙸𝚅𝙰𝚁'
   ARTIFACT_PREFIX: 'GLOCK_YOUSIVAR'
 
@@ -31,6 +31,8 @@ jobs:
     name: Build APK & Publish GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -49,17 +51,14 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Accept SDK licenses & install required platforms
+      - name: Accept licenses & install Android platforms
         shell: bash
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0"
-          # Pre-install API 36/37 if published in the SDK repository; AGP also auto-resolves compileSdk.
-          sdkmanager "platforms;android-36" "platforms;android-37" "platforms;android-37.0" > /dev/null 2>&1 || true
-          # NOTE: Pure Kotlin/Compose build — NDK/CMake is intentionally omitted for speed & reliability.
-          # Enable NDK/CMake only if a native llama.cpp C++ module is added to Gradle later.
+          sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "platforms;android-37" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null 2>&1 || true
 
-      - name: Set up Gradle & cache
+      - name: Set up Gradle 9.3.1 & cache
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
@@ -75,26 +74,19 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-
           VERSION_CODE="${RUN_NUMBER}"
+          CLEAN_INPUT="${INPUT_VERSION:-}"
+          CLEAN_INPUT="${CLEAN_INPUT#v}"
 
-          if [[ -n "${INPUT_VERSION}" ]]; then
-            CLEAN_VERSION="${INPUT_VERSION#v}"
-            VERSION_NAME="${CLEAN_VERSION}"
-            RELEASE_TAG="v${CLEAN_VERSION}"
-            IS_PRERELEASE="false"
-            IS_LATEST="true"
+          if [[ -n "${CLEAN_INPUT}" ]]; then
+            VERSION_NAME="${CLEAN_INPUT}"
+            RELEASE_TAG="v${CLEAN_INPUT}"
           elif [[ "${REF_TYPE}" == "tag" && "${REF_NAME}" == v* ]]; then
-            CLEAN_VERSION="${REF_NAME#v}"
-            VERSION_NAME="${CLEAN_VERSION}"
+            VERSION_NAME="${REF_NAME#v}"
             RELEASE_TAG="${REF_NAME}"
-            IS_PRERELEASE="false"
-            IS_LATEST="true"
           else
             VERSION_NAME="1.0.${RUN_NUMBER}"
-            RELEASE_TAG="nightly-${RUN_NUMBER}"
-            IS_PRERELEASE="true"
-            IS_LATEST="false"
+            RELEASE_TAG="v${VERSION_NAME}"
           fi
 
           if ! [[ "${VERSION_NAME}" =~ ^[0-9A-Za-z._-]+$ ]]; then
@@ -106,8 +98,6 @@ jobs:
             echo "version_name=${VERSION_NAME}"
             echo "version_code=${VERSION_CODE}"
             echo "release_tag=${RELEASE_TAG}"
-            echo "is_prerelease=${IS_PRERELEASE}"
-            echo "is_latest=${IS_LATEST}"
           } >> "${GITHUB_OUTPUT}"
 
           {
@@ -115,344 +105,227 @@ jobs:
             echo "VERSION_CODE=${VERSION_CODE}"
           } >> "${GITHUB_ENV}"
 
-          echo "Resolved version: ${VERSION_NAME} (code ${VERSION_CODE}), tag: ${RELEASE_TAG}, prerelease: ${IS_PRERELEASE}"
+          echo "Resolved version: ${VERSION_NAME} (code ${VERSION_CODE}), tag: ${RELEASE_TAG}"
 
-      - name: Configure Firebase (google-services.json)
-        id: firebase
+      - name: Configure Firebase & signing keystores
+        id: setup
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          set -euo pipefail
-          if [[ -n "${GOOGLE_SERVICES_JSON}" ]]; then
-            printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
-            python3 -m json.tool app/google-services.json > /dev/null
-            echo "configured=true" >> "${GITHUB_OUTPUT}"
-            echo "Firebase google-services.json written from GitHub Secrets and validated."
-          elif [[ -f app/google-services.json ]]; then
-            echo "configured=true" >> "${GITHUB_OUTPUT}"
-            echo "Using existing app/google-services.json present in workspace."
-          else
-            echo "configured=false" >> "${GITHUB_OUTPUT}"
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set. Building with MissingGoogleServicesStrategy.WARN."
-          fi
-
-      - name: Configure release signing keystore (with safe temporary fallback)
-        id: signing
-        shell: bash
-        env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          KS_FILE="${RUNNER_TEMP}/release.keystore"
-          TARGET_ALIAS="upload"
 
-          if [[ -n "${KEYSTORE_BASE64}" && -n "${SECRET_KEYSTORE_PASSWORD}" && -n "${SECRET_KEY_PASSWORD}" ]]; then
-            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KS_FILE}"
-            if [[ ! -s "${KS_FILE}" ]]; then
-              echo "::error::Decoded release.keystore is empty. Verify KEYSTORE_BASE64 secret."
-              exit 1
-            fi
-
-            ACTIVE_ALIAS="${SECRET_KEY_ALIAS:-${TARGET_ALIAS}}"
-            if [[ "${ACTIVE_ALIAS}" != "${TARGET_ALIAS}" ]]; then
-              echo "Aligning ephemeral keystore alias '${ACTIVE_ALIAS}' -> '${TARGET_ALIAS}' (preserves exact key & SHA fingerprints)."
-              keytool -changealias \
-                -keystore "${KS_FILE}" \
-                -storepass "${SECRET_KEYSTORE_PASSWORD}" \
-                -alias "${ACTIVE_ALIAS}" \
-                -destalias "${TARGET_ALIAS}" \
-                -keypass "${SECRET_KEY_PASSWORD}"
-            fi
-
-            KS_PASS="${SECRET_KEYSTORE_PASSWORD}"
-            K_PASS="${SECRET_KEY_PASSWORD}"
-            echo "mode=production" >> "${GITHUB_OUTPUT}"
-            echo "Using production signing keystore from GitHub Secrets."
-          else
-            echo "::warning::Release signing secrets not fully configured. Generating temporary self-signed keystore for CI build."
-            TEMP_PASS="$(openssl rand -hex 24)"
-            echo "::add-mask::${TEMP_PASS}"
-
-            keytool -genkeypair -v \
-              -keystore "${KS_FILE}" \
-              -alias "${TARGET_ALIAS}" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "${TEMP_PASS}" \
-              -keypass "${TEMP_PASS}" \
-              -dname "CN=Glock Yousivar CI, OU=Mobile Release, O=Yousef Shaheen, L=Amman, ST=Amman, C=JO"
-
-            KS_PASS="${TEMP_PASS}"
-            K_PASS="${TEMP_PASS}"
-            echo "mode=temporary" >> "${GITHUB_OUTPUT}"
-            echo "Temporary self-signed keystore created at ${KS_FILE}."
+          if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
+            python3 -m json.tool app/google-services.json > /dev/null
+            echo "Using Firebase google-services.json from secret."
+          elif [[ ! -f app/google-services.json ]]; then
+            cat << 'EOF_FB' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "793465608963",
+              "project_id": "gen-lang-client-0777128409",
+              "storage_bucket": "gen-lang-client-0777128409.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:793465608963:android:a9a5fc26bdad42ac73e736",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.glockyousivar.qkmpzr"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "793465608963-fkofnemveu8un50fdoh7s6rr0715uoaj.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.glockyousivar.qkmpzr",
+                      "certificate_hash": "88e33e6457f3936a401cad13e177a0dcdf1219c"
+                    }
+                  },
+                  {
+                    "client_id": "793465608963-boj9hd7ij0t6k1gddkrvtq36m7hod0an.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyC9NvJjIoR_DVZNXz3jqcQinfjS_urW7sY"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "793465608963-boj9hd7ij0t6k1gddkrvtq36m7hod0an.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF_FB
           fi
 
-          # Export both standard CI variable names and AI Studio build.gradle.kts variable names
+          if [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+
+          KS_FILE="${RUNNER_TEMP}/release.keystore"
+          TARGET_ALIAS="upload"
+          if [[ -n "${KEYSTORE_BASE64:-}" && -n "${SECRET_KEYSTORE_PASSWORD:-}" && -n "${SECRET_KEY_PASSWORD:-}" ]]; then
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KS_FILE}"
+            ACTIVE_ALIAS="${SECRET_KEY_ALIAS:-${TARGET_ALIAS}}"
+            if [[ "${ACTIVE_ALIAS}" != "${TARGET_ALIAS}" ]]; then
+              keytool -changealias -keystore "${KS_FILE}" -storepass "${SECRET_KEYSTORE_PASSWORD}" -alias "${ACTIVE_ALIAS}" -destalias "${TARGET_ALIAS}" -keypass "${SECRET_KEY_PASSWORD}"
+            fi
+            KS_PASS="${SECRET_KEYSTORE_PASSWORD}"
+            K_PASS="${SECRET_KEY_PASSWORD}"
+            echo "signing_mode=production" >> "${GITHUB_OUTPUT}"
+          else
+            TEMP_PASS="$(openssl rand -hex 24)"
+            keytool -genkeypair -v -keystore "${KS_FILE}" -alias "${TARGET_ALIAS}" -keyalg RSA -keysize 2048 -validity 10000 -storepass "${TEMP_PASS}" -keypass "${TEMP_PASS}" -dname "CN=Glock Yousivar CI, OU=Mobile, O=Yousef Shaheen, L=Amman, ST=Amman, C=JO" > /dev/null 2>&1
+            KS_PASS="${TEMP_PASS}"
+            K_PASS="${TEMP_PASS}"
+            echo "signing_mode=temporary" >> "${GITHUB_OUTPUT}"
+          fi
+
           {
-            echo "KEYSTORE_FILE=${KS_FILE}"
             echo "KEYSTORE_PATH=${KS_FILE}"
-            echo "KEYSTORE_PASSWORD=${KS_PASS}"
+            echo "KEYSTORE_FILE=${KS_FILE}"
             echo "STORE_PASSWORD=${KS_PASS}"
+            echo "KEYSTORE_PASSWORD=${KS_PASS}"
             echo "KEY_ALIAS=${TARGET_ALIAS}"
             echo "KEY_PASSWORD=${K_PASS}"
           } >> "${GITHUB_ENV}"
 
-          # Ensure debug.keystore exists for debugConfig / fallback builds (excluded from Git)
-          if [[ ! -f debug.keystore ]]; then
-            echo "Generating ephemeral debug.keystore for CI fallback signing."
-            keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
-              -alias androiddebugkey \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=Android Debug, O=Android, C=US"
-          fi
-
-      - name: Build Android APK (release with R8, debug fallback if signing unresolved)
+      - name: Build Android APK
         id: build
         shell: bash
         run: |
           set -euo pipefail
-
-          # Verify Android project root structure (no local.properties required in CI)
-          for required_file in settings.gradle.kts build.gradle.kts app/build.gradle.kts; do
-            if [[ ! -f "${required_file}" ]]; then
-              echo "::error::Required Gradle file missing at repository root: ${required_file}"
-              exit 1
-            fi
-          done
-
-          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -z "${SDK_PATH}" || ! -d "${SDK_PATH}" ]]; then
-            echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not configured."
-            exit 1
-          fi
-          echo "Using Android SDK at: ${SDK_PATH}"
-
-          # Determine Gradle version matching AGP 9.1.1 (from wrapper properties or default 9.3.1)
-          GRADLE_VER="9.3.1"
-          if [[ -f gradle/wrapper/gradle-wrapper.properties ]]; then
-            DETECTED_VER="$(grep -oE 'gradle-[0-9]+(\.[0-9]+)+-bin\.zip' gradle/wrapper/gradle-wrapper.properties | head -n 1 | sed -E 's/^gradle-([0-9.]+)-bin\.zip$/\1/' || true)"
-            if [[ -n "${DETECTED_VER}" ]]; then
-              GRADLE_VER="${DETECTED_VER}"
-            fi
-          fi
-
-          # Resilient Gradle command resolution (handles missing gradlew / gradle-wrapper.jar cleanly)
-          GRADLE_CMD=""
-          if [[ -f ./gradlew && -f gradle/wrapper/gradle-wrapper.jar ]]; then
-            sed -i 's/\r$//' gradlew
-            chmod +x gradlew
-            GRADLE_CMD="./gradlew"
-            echo "Using repository Gradle wrapper (${GRADLE_CMD})."
-          else
-            echo "::warning::Gradle wrapper (gradlew or gradle/wrapper/gradle-wrapper.jar) not found; bootstrapping Gradle ${GRADLE_VER}."
-            if command -v gradle > /dev/null 2>&1; then
-              if gradle wrapper --gradle-version "${GRADLE_VER}" --no-daemon --no-configuration-cache && [[ -f ./gradlew ]]; then
-                sed -i 's/\r$//' gradlew
-                chmod +x gradlew
-                GRADLE_CMD="./gradlew"
-                echo "Generated Gradle wrapper (${GRADLE_VER}) and enabled executable bit."
-              else
-                echo "::warning::Wrapper generation failed; falling back directly to 'gradle' command."
-                GRADLE_CMD="gradle"
-              fi
-            else
-              echo "::error::Neither ./gradlew nor system 'gradle' command is available."
-              exit 1
-            fi
-          fi
-
           mkdir -p dist
           VERSION_NAME="${{ steps.meta.outputs.version_name }}"
           VERSION_CODE="${{ steps.meta.outputs.version_code }}"
 
-          # 3-Tier Build Strategy:
-          #   1) Release with R8 minification & resource shrinking
-          #   2) Release with -PdisableMinify=true (if R8 fails)
-          #   3) Debug fallback (if release signing/build fails)
-          if "${GRADLE_CMD}" clean assembleRelease \
-            --no-configuration-cache \
-            -PversionName="${VERSION_NAME}" \
-            -PversionCode="${VERSION_CODE}" \
-            --stacktrace; then
-            RAW_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-            if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-              echo "::error::Release APK was not found in app/build/outputs/apk/release."
-              exit 1
-            fi
-            OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release.apk"
-            BUILD_VARIANT="release-r8"
-          elif echo "::warning::Release with R8 failed; retrying Release with -PdisableMinify=true." && \
-            "${GRADLE_CMD}" assembleRelease \
-              --no-configuration-cache \
-              -PdisableMinify=true \
-              -PversionName="${VERSION_NAME}" \
-              -PversionCode="${VERSION_CODE}" \
-              --stacktrace; then
-            RAW_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-            if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-              echo "::error::Unminified Release APK was not found in app/build/outputs/apk/release."
-              exit 1
-            fi
-            OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release.apk"
-            BUILD_VARIANT="release-nominify"
-          else
-            echo "::warning::All Release attempts failed; attempting assembleDebug fallback."
-            "${GRADLE_CMD}" assembleDebug \
-              --no-configuration-cache \
-              -PversionName="${VERSION_NAME}" \
-              -PversionCode="${VERSION_CODE}" \
-              --stacktrace
-            RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
-            if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-              echo "::error::Fallback debug APK was not found in app/build/outputs/apk/debug."
-              exit 1
-            fi
-            OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-debugfallback.apk"
-            BUILD_VARIANT="debug-fallback"
+          set +e
+          echo "::group::Attempt 1: clean assembleRelease"
+          gradle clean assembleRelease --no-configuration-cache --no-daemon --stacktrace -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}" > build_attempt1.log 2>&1
+          RC=$?
+          echo "::endgroup::"
+
+          if [[ $RC -ne 0 ]]; then
+            echo "::warning::Attempt 1 failed (exit $RC). Trying assembleRelease with disableMinify..."
+            echo "::group::Attempt 2: assembleRelease disableMinify"
+            gradle clean assembleRelease --no-configuration-cache --no-daemon --stacktrace -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}" -PdisableMinify=true > build_attempt2.log 2>&1
+            RC=$?
+            echo "::endgroup::"
           fi
 
+          if [[ $RC -ne 0 ]]; then
+            echo "::warning::Attempt 2 failed (exit $RC). Trying assembleDebug fallback..."
+            echo "::group::Attempt 3: assembleDebug"
+            gradle clean assembleDebug --no-configuration-cache --no-daemon --stacktrace -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}" > build_attempt3.log 2>&1
+            RC=$?
+            echo "::endgroup::"
+          fi
+          set -e
+
+          if [[ $RC -ne 0 ]]; then
+            echo "::error::All Gradle build attempts failed."
+            for f in build_attempt1.log build_attempt2.log build_attempt3.log; do
+              if [[ -f "$f" ]]; then
+                echo "::group::Tail of $f"
+                tail -n 80 "$f" || true
+                echo "::endgroup::"
+              fi
+            done
+            exit 1
+          fi
+
+          RAW_APK=""
+          if [[ -d app/build/outputs/apk/release ]]; then
+            RAW_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1 || true)"
+          fi
+          if [[ -z "${RAW_APK}" && -d app/build/outputs/apk/debug ]]; then
+            RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1 || true)"
+          fi
+          if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
+            echo "::error::APK file not found after build."
+            exit 1
+          fi
+
+          OUT_APK="dist/${ARTIFACT_PREFIX}-v${VERSION_NAME}.apk"
           cp "${RAW_APK}" "${OUT_APK}"
           APK_FILENAME="$(basename "${OUT_APK}")"
           APK_SIZE="$(du -h "${OUT_APK}" | cut -f1)"
-
-          (
-            cd dist
-            sha256sum "${APK_FILENAME}" > SHA256SUMS.txt
-          )
-
+          (cd dist && sha256sum "${APK_FILENAME}" > SHA256SUMS.txt)
           APK_SHA256="$(awk '{print $1}' dist/SHA256SUMS.txt)"
 
           {
-            echo "apk_path=${OUT_APK}"
             echo "apk_filename=${APK_FILENAME}"
             echo "apk_size=${APK_SIZE}"
             echo "apk_sha256=${APK_SHA256}"
-            echo "build_variant=${BUILD_VARIANT}"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "Built artifact: ${OUT_APK} (${APK_SIZE})"
-          echo "SHA256: ${APK_SHA256}"
+          echo "Built APK: ${OUT_APK} (${APK_SIZE}) sha256=${APK_SHA256}"
 
-      - name: Upload APK and SHA256 checksums as workflow artifacts
+      - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ARTIFACT_PREFIX }}-${{ steps.meta.outputs.version_name }}-apk
+          name: ${{ env.ARTIFACT_PREFIX }}-v${{ steps.meta.outputs.version_name }}-apk
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Generate bilingual release notes (Arabic + English)
+      - name: Generate emoji release notes
+        id: notes
         shell: bash
         env:
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
-          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           APK_FILENAME: ${{ steps.build.outputs.apk_filename }}
           APK_SIZE: ${{ steps.build.outputs.apk_size }}
           APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
-          BUILD_VARIANT: ${{ steps.build.outputs.build_variant }}
-          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
-          FIREBASE_CONFIGURED: ${{ steps.firebase.outputs.configured }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          SIGNING_MODE: ${{ steps.setup.outputs.signing_mode }}
         run: |
           set -euo pipefail
-          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          PREV_TAG="$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || git tag --sort=-creatordate | grep -v "^${RELEASE_TAG}$" | head -n 1 || true)"
-
-          if [[ -n "${PREV_TAG}" ]]; then
-            CHANGELOG="$(git log --pretty=format:'- %s (`%h`)' "${PREV_TAG}..HEAD" | head -n 30)"
-          else
-            CHANGELOG="$(git log --pretty=format:'- %s (`%h`)' -n 20)"
+          chmod +x .github/scripts/generate_emoji_notes.sh
+          PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [[ "${PREV_TAG}" == "${RELEASE_TAG}" ]]; then
+            PREV_TAG="$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)"
           fi
-          if [[ -z "${CHANGELOG}" ]]; then
-            CHANGELOG="- Automated release build for ${RELEASE_TAG}"
-          fi
-
-          if [[ "${SIGNING_MODE}" == "production" ]]; then
-            SIGNING_EN="Signed with production release keystore (GitHub Secrets)"
-            SIGNING_AR="موقّع بمفتاح الإصدار الرسمي (GitHub Secrets)"
-          else
-            SIGNING_EN="Signed with an ephemeral CI self-signed keystore (configure release secrets for seamless future in-place upgrades)"
-            SIGNING_AR="موقّع بمفتاح مؤقت ذاتي التوقيع من CI (أضف أسرار التوقيع الرسمية لضمان التحديث المباشر فوق الإصدارات السابقة)"
-          fi
-
-          cat <<EOF > "${RUNNER_TEMP}/release-notes.md"
-          <div align="center">
-            <img src="https://i.postimg.cc/mgF69RnC/yr-00.png" alt="GLOCK YOUSIVAR" width="120" />
-            <h2>${APP_DISPLAY_NAME} — v${VERSION_NAME}</h2>
-            <p><strong>Tag:</strong> <code>${RELEASE_TAG}</code> • <strong>Build:</strong> <code>#${VERSION_CODE}</code> • <strong>Variant:</strong> <code>${BUILD_VARIANT}</code></p>
-          </div>
-
-          ---
-
-          ### 📦 Build & Verification Details | تفاصيل البناء والتحقق
-
-          | Field | Value |
-          | --- | --- |
-          | **APK Asset** | \`${APK_FILENAME}\` |
-          | **Size** | ${APK_SIZE} |
-          | **Build Date** | ${BUILD_DATE} |
-          | **Commit** | \`${SHA}\` |
-          | **Signing (EN)** | ${SIGNING_EN} |
-          | **التوقيع (AR)** | ${SIGNING_AR} |
-          | **Firebase Config** | \`${FIREBASE_CONFIGURED}\` |
-          | **SHA-256** | \`${APK_SHA256}\` |
-
-          Verify integrity / التحقق من سلامة الملف:
-          \`\`\`bash
-          sha256sum -c SHA256SUMS.txt
-          \`\`\`
-
-          ---
-
-          ### 🇺🇸 Installation Instructions (English)
-          1. Download **\`${APK_FILENAME}\`** from the **Assets** section below.
-          2. Open the downloaded file on your Android device (Android 7.0 / API 24 or higher).
-          3. If prompted, allow **Install unknown apps** for your browser or file manager.
-          4. Tap **Install**, then launch **Glock Yousivar** to experience the welcome video, cloud Gemini AI, Ollama/OpenAI connectors, Hybrid RAG, and Admin Panel.
-          5. *(Optional)* Configure local Ollama/Open WebUI HTTP endpoints or external API keys directly inside **Admin → Models**.
-
-          ### 🇸🇦 تعليمات التثبيت (العربية)
-          1. قم بتحميل ملف **\`${APK_FILENAME}\`** من قسم **Assets** أسفل هذه الصفحة.
-          2. افتح الملف المحمّل على جهاز Android (يعمل على Android 7.0 / API 24 فأحدث).
-          3. عند ظهور رسالة الأمان، اسمح بخيار **تثبيت التطبيقات من مصادر غير معروفة** للمتصفح أو مدير الملفات.
-          4. اضغط **تثبيت** ثم افتح تطبيق **Glock Yousivar** للاستمتاع بالفيديو الترحيبي، والذكاء الاصطناعي السحابي، وخوادم Ollama وOpenAI، وقواعد المعرفة الهجينة، ولوحة تحكم المسؤول.
-          5. *(اختياري)* يمكنك إدخال عناوين خوادم Ollama / Open WebUI المحلية ومفاتيح الواجهات الخارجية مباشرة من داخل **لوحة المسؤول ← النماذج**.
-
-          ---
-
-          ### 📝 Changelog | سجل التغييرات
-          ${CHANGELOG}
-
-          ---
-
-          **Developer / المطوّر:** Yousef Shaheen  
-          **Direct Download:** https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_FILENAME}
-          EOF
+          .github/scripts/generate_emoji_notes.sh \
+            "${RUNNER_TEMP}/release-notes.md" \
+            "${PREV_TAG}" \
+            "${RELEASE_TAG}" \
+            "${VERSION_NAME}" \
+            "${GITHUB_REPOSITORY}" \
+            "${APK_FILENAME}" \
+            "${APK_SIZE}" \
+            "${APK_SHA256}" \
+            "${SIGNING_MODE}" \
+            "release"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
-          name: '${{ env.APP_DISPLAY_NAME }} v${{ steps.meta.outputs.version_name }}'
+          name: '𝙶𝙻𝙾𝙲𝙺 𝚈𝙾𝚄𝚂𝙸𝚅𝙰𝚁 v${{ steps.meta.outputs.version_name }}'
           body_path: ${{ runner.temp }}/release-notes.md
-          prerelease: ${{ steps.meta.outputs.is_prerelease }}
-          make_latest: ${{ steps.meta.outputs.is_latest }}
           draft: false
+          prerelease: false
+          make_latest: true
           fail_on_unmatched_files: true
           files: |
             dist/${{ steps.build.outputs.apk_filename }}
@@ -461,5 +334,4 @@ jobs:
       - name: Clean up temporary keystore
         if: always()
         shell: bash
-        run: |
-          rm -f "${RUNNER_TEMP}/release.keystore"
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
