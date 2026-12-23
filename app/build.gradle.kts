@@ -51,6 +51,8 @@ android {
 
   buildTypes {
     release {
+      val disableMinify =
+        (project.findProperty("disableMinify") as String?)?.toBooleanStrictOrNull() == true
       isCrunchPngs = false
       isMinifyEnabled = !disableMinify
       isShrinkResources = !disableMinify
