@@ -1,0 +1,6 @@
+{
+  "name": "Glock Yousivar",
+  "description": "Advanced AI platform with multi-provider models, on-device AI, RAG knowledge bases, multimodal chat, admin panel, and bilingual Arabic/English RTL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

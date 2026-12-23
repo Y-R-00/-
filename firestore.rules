@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'yousefshaheen818@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.email is string && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && data.role in ['ADMIN', 'USER', 'PENDING']
+        && data.groupIds is list && data.groupIds.size() <= 20 && (data.groupIds.size() == 0 || data.groupIds[0] is string)
+        && data.chatCount is int && data.chatCount >= 0
+        && (!('apiKeyHash' in data) || data.apiKeyHash == null || (data.apiKeyHash is string && data.apiKeyHash.size() <= 128))
+        && isValidTimestamp(data.lastSeenAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatSession(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 160
+        && data.pinned is bool
+        && data.archived is bool
+        && data.messageCount is int && data.messageCount >= 0
+        && (!('previewText' in data) || data.previewText == null || (data.previewText is string && data.previewText.size() <= 400))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.role in ['user', 'assistant', 'system']
+        && data.content is string && data.content.size() <= 100000
+        && data.modelId is string && data.modelId.size() <= 160
+        && data.hasImage is bool
+        && (!('citationsText' in data) || data.citationsText == null || (data.citationsText is string && data.citationsText.size() <= 10000))
+        && data.rating is int && data.rating >= -1 && data.rating <= 1
+        && data.latencyMs is int && data.latencyMs >= 0
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPromptTemplate(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.shortcut is string && data.shortcut.size() >= 1 && data.shortcut.size() <= 40
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 10000
+        && data.category is string && data.category.size() <= 60
+        && data.shared is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKnowledgeBaseMeta(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 600
+        && data.docCount is int && data.docCount >= 0
+        && data.chunkCount is int && data.chunkCount >= 0
+        && data.embeddingEngine is string && data.embeddingEngine.size() <= 80
+        && data.chunkSize is int && data.chunkSize >= 64 && data.chunkSize <= 8192
+        && data.chunkOverlap is int && data.chunkOverlap >= 0 && data.chunkOverlap <= 2048
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkGroup(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && data.allowedModels is list && data.allowedModels.size() <= 50 && (data.allowedModels.size() == 0 || data.allowedModels[0] is string)
+        && data.canUseKnowledge is bool
+        && data.canUseTools is bool
+        && data.canUseNotes is bool
+        && data.canExport is bool
+        && data.canCreateModels is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.enableSignUps is bool
+        && data.defaultUserRole in ['USER', 'PENDING']
+        && data.enableApiKeys is bool
+        && data.communityIntegration is bool
+        && data.bannerEnabled is bool
+        && data.bannerText is string && data.bannerText.size() <= 500
+        && data.bannerSeverity in ['INFO', 'WARN', 'MAINT']
+        && (!('webhookUrl' in data) || (data.webhookUrl is string && data.webhookUrl.size() <= 500))
+        && (!('webhookEvents' in data) || (data.webhookEvents is string && data.webhookEvents.size() <= 200))
+        && (!('ollamaUrls' in data) || (data.ollamaUrls is list && data.ollamaUrls.size() <= 20))
+        && (!('ollamaLoadBalance' in data) || data.ollamaLoadBalance is bool)
+        && (!('hiddenModels' in data) || (data.hiddenModels is list && data.hiddenModels.size() <= 100))
+        && (!('ragEmbeddingEngine' in data) || (data.ragEmbeddingEngine is string && data.ragEmbeddingEngine.size() <= 100))
+        && (!('ragExtractionEngine' in data) || (data.ragExtractionEngine is string && data.ragExtractionEngine.size() <= 100))
+        && (!('ragChunkSize' in data) || (data.ragChunkSize is int && data.ragChunkSize >= 64 && data.ragChunkSize <= 8192))
+        && (!('ragChunkOverlap' in data) || (data.ragChunkOverlap is int && data.ragChunkOverlap >= 0 && data.ragChunkOverlap <= 2048))
+        && (!('ragHybridSearch' in data) || data.ragHybridSearch is bool)
+        && (!('ragTopK' in data) || (data.ragTopK is int && data.ragTopK >= 1 && data.ragTopK <= 30))
+        && (!('ragMinConfidence' in data) || data.ragMinConfidence is number)
+        && (!('ragRerankerEnabled' in data) || data.ragRerankerEnabled is bool)
+        && (!('webSearchEnabled' in data) || data.webSearchEnabled is bool)
+        && (!('webSearchEngine' in data) || (data.webSearchEngine is string && data.webSearchEngine.size() <= 80))
+        && (!('webSearchEndpoint' in data) || (data.webSearchEndpoint is string && data.webSearchEndpoint.size() <= 500))
+        && (!('webSearchResultCount' in data) || (data.webSearchResultCount is int && data.webSearchResultCount >= 1 && data.webSearchResultCount <= 20))
+        && (!('webSearchFetchContent' in data) || data.webSearchFetchContent is bool)
+        && (!('webSearchSkipSsl' in data) || data.webSearchSkipSsl is bool)
+        && (!('imageGenEngine' in data) || (data.imageGenEngine is string && data.imageGenEngine.size() <= 80))
+        && (!('imageGenEndpoint' in data) || (data.imageGenEndpoint is string && data.imageGenEndpoint.size() <= 500))
+        && (!('imageGenResolution' in data) || (data.imageGenResolution is string && data.imageGenResolution.size() <= 40))
+        && (!('imageGenSteps' in data) || (data.imageGenSteps is int && data.imageGenSteps >= 1 && data.imageGenSteps <= 150))
+        && (!('sttEngine' in data) || (data.sttEngine is string && data.sttEngine.size() <= 80))
+        && (!('sttEndpoint' in data) || (data.sttEndpoint is string && data.sttEndpoint.size() <= 500))
+        && (!('ttsEngine' in data) || (data.ttsEngine is string && data.ttsEngine.size() <= 80))
+        && (!('ttsEndpoint' in data) || (data.ttsEndpoint is string && data.ttsEndpoint.size() <= 500))
+        && (!('pipelinesUrl' in data) || (data.pipelinesUrl is string && data.pipelinesUrl.size() <= 500))
+        && (!('pipesEnabled' in data) || data.pipesEnabled is bool)
+        && (!('filtersEnabled' in data) || data.filtersEnabled is bool)
+        && (!('actionsEnabled' in data) || data.actionsEnabled is bool)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomModelConfig(data) {
+      return data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.providerType is string && data.providerType.size() <= 60
+        && data.baseModelId is string && data.baseModelId.size() >= 1 && data.baseModelId.size() <= 160
+        && data.endpointUrl is string && data.endpointUrl.size() <= 500
+        && data.systemPrompt is string && data.systemPrompt.size() <= 10000
+        && data.temperature is number && data.temperature >= 0 && data.temperature <= 2
+        && data.maxTokens is int && data.maxTokens >= 64 && data.maxTokens <= 131072
+        && data.visible is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEvaluation(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 160
+        && (!('opponentModelId' in data) || data.opponentModelId == null || (data.opponentModelId is string && data.opponentModelId.size() <= 160))
+        && data.rating is int && data.rating >= -1 && data.rating <= 1
+        && (!('arenaWinner' in data) || data.arenaWinner == null || (data.arenaWinner is string && data.arenaWinner.size() <= 160))
+        && data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)
+        && data.comment is string && data.comment.size() <= 1000
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLeaderboardStat(data) {
+      return data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 160
+        && data.upVotes is int && data.upVotes >= 0
+        && data.downVotes is int && data.downVotes >= 0
+        && data.arenaWins is int && data.arenaWins >= 0
+        && data.arenaMatches is int && data.arenaMatches >= 0
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // Trusted Admin Registry (console/server managed only)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // User Profiles (PII isolated to owner or Admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'groupIds', 'chatCount', 'lastSeenAt', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'email', 'displayName', 'photoUrl', 'role', 'groupIds', 'chatCount', 'apiKeyHash', 'lastSeenAt', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming())
+        && (incoming().role in ['USER', 'PENDING'] || (incoming().role == 'ADMIN' && isBootstrapAdmin()));
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'chatCount', 'apiKeyHash', 'lastSeenAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // User Chat Sessions
+      match /chats/{chatId} {
+        allow get: if isSignedIn() && isValidId(chatId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && isValidId(chatId)
+          && incoming().userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'title', 'modelId', 'pinned', 'archived', 'messageCount', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'title', 'modelId', 'pinned', 'archived', 'messageCount', 'previewText', 'createdAt', 'updatedAt'])
+          && isValidChatSession(incoming());
+        allow update: if isOwner(userId)
+          && isValidId(chatId)
+          && isValidChatSession(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'modelId', 'pinned', 'archived', 'messageCount', 'previewText', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+
+        // Messages inside Chat Session
+        match /messages/{messageId} {
+          allow get: if isSignedIn() && isValidId(messageId) && (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isOwner(userId)
+            && isValidId(messageId)
+            && incoming().userId == request.auth.uid
+            && incoming().keys().hasAll(['userId', 'role', 'content', 'modelId', 'hasImage', 'rating', 'latencyMs', 'createdAt'])
+            && incoming().keys().hasOnly(['userId', 'role', 'content', 'modelId', 'hasImage', 'citationsText', 'rating', 'latencyMs', 'createdAt'])
+            && isValidChatMessage(incoming());
+          allow update: if isOwner(userId)
+            && isValidId(messageId)
+            && isValidChatMessage(incoming())
+            && incoming().userId == existing().userId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rating']);
+          allow delete: if isOwner(userId) || isAdmin();
+        }
+      }
+
+      // User Prompt Library
+      match /prompts/{promptId} {
+        allow get: if isSignedIn() && isValidId(promptId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && isValidId(promptId)
+          && incoming().userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'title', 'shortcut', 'body', 'category', 'shared', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'title', 'shortcut', 'body', 'category', 'shared', 'createdAt', 'updatedAt'])
+          && isValidPromptTemplate(incoming());
+        allow update: if isOwner(userId)
+          && isValidId(promptId)
+          && isValidPromptTemplate(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'shortcut', 'body', 'category', 'shared', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      // User Knowledge Base Metadata
+      match /knowledgeBases/{kbId} {
+        allow get: if isSignedIn() && isValidId(kbId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && isValidId(kbId)
+          && incoming().userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'name', 'description', 'docCount', 'chunkCount', 'embeddingEngine', 'chunkSize', 'chunkOverlap', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'name', 'description', 'docCount', 'chunkCount', 'embeddingEngine', 'chunkSize', 'chunkOverlap', 'createdAt', 'updatedAt'])
+          && isValidKnowledgeBaseMeta(incoming());
+        allow update: if isOwner(userId)
+          && isValidId(kbId)
+          && isValidKnowledgeBaseMeta(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'docCount', 'chunkCount', 'embeddingEngine', 'chunkSize', 'chunkOverlap', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Work Groups (Admin-managed, readable by authenticated users)
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(groupId)
+        && incoming().keys().hasAll(['name', 'description', 'allowedModels', 'canUseKnowledge', 'canUseTools', 'canUseNotes', 'canExport', 'canCreateModels', 'createdAt', 'updatedAt'])
+        && isValidWorkGroup(incoming());
+      allow update: if isAdmin() && isValidId(groupId)
+        && isValidWorkGroup(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'allowedModels', 'canUseKnowledge', 'canUseTools', 'canUseNotes', 'canExport', 'canCreateModels', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(groupId);
+    }
+
+    // Platform Global Settings (Admin write, authenticated read)
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidPlatformSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Admin Custom Model Registry
+    match /customModels/{modelId} {
+      allow get: if isSignedIn() && isValidId(modelId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(modelId) && isValidCustomModelConfig(incoming());
+      allow update: if isAdmin() && isValidId(modelId)
+        && isValidCustomModelConfig(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'description', 'providerType', 'baseModelId', 'endpointUrl', 'systemPrompt', 'temperature', 'maxTokens', 'visible', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(modelId);
+    }
+
+    // Evaluations & Arena Feedback (Owner or Admin)
+    match /evaluations/{evalId} {
+      allow get: if isSignedIn() && isValidId(evalId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(evalId)
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['userId', 'modelId', 'rating', 'tags', 'comment', 'createdAt'])
+        && incoming().keys().hasOnly(['userId', 'modelId', 'opponentModelId', 'rating', 'arenaWinner', 'tags', 'comment', 'createdAt'])
+        && isValidEvaluation(incoming());
+      allow update, delete: if isSignedIn() && isValidId(evalId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Non-PII Model Leaderboard Aggregates
+    match /leaderboard/{modelKey} {
+      allow get: if isSignedIn() && isValidId(modelKey);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(modelKey)
+        && incoming().keys().hasAll(['modelName', 'upVotes', 'downVotes', 'arenaWins', 'arenaMatches', 'updatedAt'])
+        && incoming().keys().hasOnly(['modelName', 'upVotes', 'downVotes', 'arenaWins', 'arenaMatches', 'updatedAt'])
+        && isValidLeaderboardStat(incoming());
+      allow update: if isSignedIn() && isValidId(modelKey)
+        && isValidLeaderboardStat(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['modelName', 'upVotes', 'downVotes', 'arenaWins', 'arenaMatches', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(modelKey);
+    }
+  }
+}

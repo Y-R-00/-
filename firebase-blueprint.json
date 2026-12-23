@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role and group membership.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "User email from Google Auth" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL" },
+        "role": { "type": "string", "enum": ["ADMIN", "USER", "PENDING"] },
+        "groupIds": { "type": "array", "description": "Assigned work group IDs (max 20)" },
+        "chatCount": { "type": "integer" },
+        "apiKeyHash": { "type": "string", "description": "Optional SHA-256 hash of user API key" },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "email", "displayName", "role", "groupIds", "chatCount", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "User chat conversation metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "modelId": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "previewText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "modelId", "pinned", "archived", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a chat session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+        "content": { "type": "string" },
+        "modelId": { "type": "string" },
+        "hasImage": { "type": "boolean" },
+        "citationsText": { "type": "string" },
+        "rating": { "type": "integer" },
+        "latencyMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "role", "content", "modelId", "hasImage", "rating", "latencyMs", "createdAt"]
+    },
+    "PromptTemplate": {
+      "title": "PromptTemplate",
+      "description": "Reusable prompt shortcut template.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "shortcut": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "shared": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "shortcut", "body", "category", "shared", "createdAt", "updatedAt"]
+    },
+    "KnowledgeBaseMeta": {
+      "title": "KnowledgeBaseMeta",
+      "description": "Knowledge base metadata synced per user; raw chunks cached locally in Room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "docCount": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "embeddingEngine": { "type": "string" },
+        "chunkSize": { "type": "integer" },
+        "chunkOverlap": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "description", "docCount", "chunkCount", "embeddingEngine", "chunkSize", "chunkOverlap", "createdAt", "updatedAt"]
+    },
+    "WorkGroup": {
+      "title": "WorkGroup",
+      "description": "Admin-managed work group with granular capability permissions.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "allowedModels": { "type": "array" },
+        "canUseKnowledge": { "type": "boolean" },
+        "canUseTools": { "type": "boolean" },
+        "canUseNotes": { "type": "boolean" },
+        "canExport": { "type": "boolean" },
+        "canCreateModels": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "description", "allowedModels", "canUseKnowledge", "canUseTools", "canUseNotes", "canExport", "canCreateModels", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration managed by Admin.",
+      "type": "object",
+      "properties": {
+        "enableSignUps": { "type": "boolean" },
+        "defaultUserRole": { "type": "string", "enum": ["USER", "PENDING"] },
+        "enableApiKeys": { "type": "boolean" },
+        "communityIntegration": { "type": "boolean" },
+        "bannerEnabled": { "type": "boolean" },
+        "bannerText": { "type": "string" },
+        "bannerSeverity": { "type": "string", "enum": ["INFO", "WARN", "MAINT"] },
+        "webhookUrl": { "type": "string" },
+        "webhookEvents": { "type": "string" },
+        "ollamaUrls": { "type": "array" },
+        "ollamaLoadBalance": { "type": "boolean" },
+        "hiddenModels": { "type": "array" },
+        "ragEmbeddingEngine": { "type": "string" },
+        "ragExtractionEngine": { "type": "string" },
+        "ragChunkSize": { "type": "integer" },
+        "ragChunkOverlap": { "type": "integer" },
+        "ragHybridSearch": { "type": "boolean" },
+        "ragTopK": { "type": "integer" },
+        "ragMinConfidence": { "type": "number" },
+        "ragRerankerEnabled": { "type": "boolean" },
+        "webSearchEnabled": { "type": "boolean" },
+        "webSearchEngine": { "type": "string" },
+        "webSearchEndpoint": { "type": "string" },
+        "webSearchResultCount": { "type": "integer" },
+        "webSearchFetchContent": { "type": "boolean" },
+        "webSearchSkipSsl": { "type": "boolean" },
+        "imageGenEngine": { "type": "string" },
+        "imageGenEndpoint": { "type": "string" },
+        "imageGenResolution": { "type": "string" },
+        "imageGenSteps": { "type": "integer" },
+        "sttEngine": { "type": "string" },
+        "sttEndpoint": { "type": "string" },
+        "ttsEngine": { "type": "string" },
+        "ttsEndpoint": { "type": "string" },
+        "pipelinesUrl": { "type": "string" },
+        "pipesEnabled": { "type": "boolean" },
+        "filtersEnabled": { "type": "boolean" },
+        "actionsEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["enableSignUps", "defaultUserRole", "enableApiKeys", "communityIntegration", "bannerEnabled", "bannerText", "bannerSeverity", "updatedAt"]
+    },
+    "CustomModelConfig": {
+      "title": "CustomModelConfig",
+      "description": "Admin-configured model override / provider binding.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "description": { "type": "string" },
+        "providerType": { "type": "string" },
+        "baseModelId": { "type": "string" },
+        "endpointUrl": { "type": "string" },
+        "systemPrompt": { "type": "string" },
+        "temperature": { "type": "number" },
+        "maxTokens": { "type": "integer" },
+        "visible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["displayName", "description", "providerType", "baseModelId", "endpointUrl", "systemPrompt", "temperature", "maxTokens", "visible", "createdAt", "updatedAt"]
+    },
+    "EvaluationEntry": {
+      "title": "EvaluationEntry",
+      "description": "User rating or Arena vote for a model response.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "modelId": { "type": "string" },
+        "opponentModelId": { "type": "string" },
+        "rating": { "type": "integer" },
+        "arenaWinner": { "type": "string" },
+        "tags": { "type": "array" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "modelId", "rating", "tags", "comment", "createdAt"]
+    },
+    "LeaderboardStat": {
+      "title": "LeaderboardStat",
+      "description": "Aggregated non-PII model ranking metrics.",
+      "type": "object",
+      "properties": {
+        "modelName": { "type": "string" },
+        "upVotes": { "type": "integer" },
+        "downVotes": { "type": "integer" },
+        "arenaWins": { "type": "integer" },
+        "arenaMatches": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["modelName", "upVotes", "downVotes", "arenaWins", "arenaMatches", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "UserProfile" }, "description": "Trusted admin UID registry" },
+    "/users/{userId}": { "schema": { "$ref": "UserProfile" }, "description": "User profiles and RBAC roles" },
+    "/users/{userId}/chats/{chatId}": { "schema": { "$ref": "ChatSession" }, "description": "User chat sessions" },
+    "/users/{userId}/chats/{chatId}/messages/{messageId}": { "schema": { "$ref": "ChatMessage" }, "description": "Messages per chat session" },
+    "/users/{userId}/prompts/{promptId}": { "schema": { "$ref": "PromptTemplate" }, "description": "User prompt library" },
+    "/users/{userId}/knowledgeBases/{kbId}": { "schema": { "$ref": "KnowledgeBaseMeta" }, "description": "User RAG knowledge base metadata" },
+    "/groups/{groupId}": { "schema": { "$ref": "WorkGroup" }, "description": "Admin-managed work groups" },
+    "/settings/{settingId}": { "schema": { "$ref": "PlatformSettings" }, "description": "Global platform configuration" },
+    "/customModels/{modelId}": { "schema": { "$ref": "CustomModelConfig" }, "description": "Admin model registry and tuning" },
+    "/evaluations/{evalId}": { "schema": { "$ref": "EvaluationEntry" }, "description": "Model ratings and Arena feedback" },
+    "/leaderboard/{modelKey}": { "schema": { "$ref": "LeaderboardStat" }, "description": "Aggregated non-PII model leaderboard" }
+  }
+}

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑 — Official AI Platform</title>
+  <meta name="description" content="Official showcase of Glock Yousivar: Advanced Android AI Platform with multi-provider models, RAG, Admin Panel, Android AICore, and llama.cpp." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #050811;
+      --bg-elevated: #0c1323;
+      --card: rgba(16, 25, 45, 0.72);
+      --border: rgba(34, 211, 238, 0.18);
+      --primary: #22d3ee;
+      --secondary: #818cf8;
+      --emerald: #34d399;
+      --text: #eef3fc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Cairo', 'Space Grotesk', sans-serif;
+      background:
+        radial-gradient(ellipse at 15% 10%, rgba(34, 211, 238, 0.14), transparent 42%),
+        radial-gradient(ellipse at 85% 20%, rgba(129, 140, 248, 0.14), transparent 42%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+    [dir="ltr"] body { font-family: 'Space Grotesk', 'Cairo', sans-serif; }
+    a { color: inherit; text-decoration: none; }
+    .container { width: min(1200px, 92%); margin: 0 auto; }
+    header {
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(18px);
+      background: rgba(5, 8, 17, 0.76);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 0; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.15rem; }
+    .brand img {
+      width: 42px; height: 42px; border-radius: 50%; object-fit: cover;
+      border: 2px solid var(--primary);
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.35);
+    }
+    .nav-links { display: flex; gap: 22px; flex-wrap: wrap; color: var(--muted); font-size: 0.94rem; }
+    .nav-links a:hover { color: var(--primary); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 11px 22px; border-radius: 14px; font-weight: 700;
+      cursor: pointer; border: 1px solid transparent; transition: 0.25s ease;
+      font-family: inherit;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      color: #03101a;
+      box-shadow: 0 10px 30px rgba(34, 211, 238, 0.25);
+    }
+    .btn-primary:hover { transform: translateY(-2px); filter: brightness(1.08); }
+    .btn-ghost {
+      background: rgba(255,255,255,0.04);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover { border-color: var(--primary); color: var(--primary); }
+
+    /* Hero */
+    .hero { padding: 80px 0 56px; text-align: center; position: relative; }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 16px; border-radius: 999px;
+      border: 1px solid var(--border); background: rgba(34, 211, 238, 0.08);
+      color: var(--primary); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em;
+      margin-bottom: 24px;
+    }
+    .hero-avatar {
+      width: 148px; height: 148px; border-radius: 50%; object-fit: cover;
+      border: 3px solid var(--primary);
+      box-shadow: 0 0 60px rgba(34, 211, 238, 0.35), 0 0 100px rgba(129, 140, 248, 0.22);
+      margin-bottom: 24px;
+      animation: float 5s ease-in-out infinite;
+    }
+    @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5.5vw, 4.1rem);
+      font-weight: 800; line-height: 1.15; margin-bottom: 16px;
+      background: linear-gradient(135deg, #fff 20%, var(--primary) 70%, var(--secondary));
+      -webkit-background-clip: text; color: transparent;
+    }
+    .hero p {
+      max-width: 740px; margin: 0 auto 30px;
+      color: var(--muted); font-size: clamp(1rem, 2vw, 1.18rem);
+    }
+    .hero-actions { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+
+    /* Video Showcase */
+    .video-wrap {
+      margin: 46px auto 0; max-width: 960px;
+      border-radius: 24px; padding: 8px;
+      background: linear-gradient(135deg, rgba(34,211,238,0.45), rgba(129,140,248,0.35));
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
+    }
+    .video-wrap video {
+      width: 100%; display: block; border-radius: 18px; background: #000;
+      aspect-ratio: 16/9; object-fit: cover;
+    }
+
+    /* Sections */
+    section { padding: 72px 0; }
+    .section-head { text-align: center; max-width: 680px; margin: 0 auto 44px; }
+    .section-head h2 { font-size: clamp(1.7rem, 3.5vw, 2.5rem); margin-bottom: 10px; }
+    .section-head p { color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 24px; backdrop-filter: blur(12px);
+      transition: transform 0.25s ease, border-color 0.25s ease;
+    }
+    .card:hover { transform: translateY(-4px); border-color: rgba(34,211,238,0.5); }
+    .card .tag {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+      background: rgba(34,211,238,0.12); color: var(--primary); margin-bottom: 12px;
+    }
+    .card h3 { font-size: 1.2rem; margin-bottom: 8px; }
+    .card p { color: var(--muted); font-size: 0.95rem; }
+
+    /* Tech specs strip */
+    .mono-box {
+      font-family: 'JetBrains Mono', monospace;
+      background: #070c18; border: 1px solid var(--border);
+      border-radius: 18px; padding: 22px; overflow-x: auto; font-size: 0.88rem; color: #b9e6fe;
+    }
+
+    /* Social Grid */
+    .social-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+    .social-card {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 18px; border-radius: 14px;
+      background: var(--card); border: 1px solid var(--border);
+      transition: 0.2s ease; font-weight: 700;
+    }
+    .social-card:hover { border-color: var(--primary); background: rgba(34,211,238,0.1); transform: translateY(-2px); }
+    .email-bar { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 24px; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0; text-align: center; color: var(--muted); font-size: 0.9rem;
+    }
+
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .hero { padding: 54px 0 36px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="https://i.postimg.cc/mgF69RnC/yr-00.png" alt="Glock Yousivar Official Emblem" />
+        <span>𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" data-ar="المميزات" data-en="Features">المميزات</a>
+        <a href="#admin" data-ar="لوحة الإدارة" data-en="Admin Panel">لوحة الإدارة</a>
+        <a href="#ondevice" data-ar="الذكاء المحلي" data-en="On-Device AI">الذكاء المحلي</a>
+        <a href="#developer" data-ar="المطور" data-en="Developer">المطور</a>
+      </nav>
+      <button id="langToggle" class="btn btn-ghost" type="button">English / LTR</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge" data-ar="منصة Android للذكاء الاصطناعي • سحابي ومحلي" data-en="ANDROID AI PLATFORM • CLOUD & ON-DEVICE">
+          منصة Android للذكاء الاصطناعي • سحابي ومحلي
+        </div>
+        <br />
+        <img class="hero-avatar" src="https://i.postimg.cc/mgF69RnC/yr-00.png" alt="Glock Yousivar Identity" />
+        <h1>𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑</h1>
+        <p data-ar="منصة ذكاء اصطناعي متكاملة لأجهزة Android تجمع بين نماذج السحابة (Gemini وOpenAI وOpenRouter وGroq)، خوادم Ollama متعددة مع توزيع الحمل، نظام RAG هجين، لوحة تحكم مسؤول متقدمة، ودعم الذكاء الاصطناعي المحلي عبر Android AICore وllama.cpp."
+           data-en="A comprehensive Android AI platform uniting Cloud Gemini, OpenAI-compatible APIs (OpenRouter, Groq, vLLM, LiteLLM), load-balanced Ollama clusters, Hybrid RAG knowledge bases, a full Admin Control Panel, and on-device inference with Android AICore & llama.cpp.">
+          منصة ذكاء اصطناعي متكاملة لأجهزة Android تجمع بين نماذج السحابة (Gemini وOpenAI وOpenRouter وGroq)، خوادم Ollama متعددة مع توزيع الحمل، نظام RAG هجين، لوحة تحكم مسؤول متقدمة، ودعم الذكاء الاصطناعي المحلي عبر Android AICore وllama.cpp.
+        </p>
+        <div class="hero-actions">
+          <a href="#video" class="btn btn-primary" data-ar="مشاهدة الفيديو الرسمي" data-en="Watch Official Video">مشاهدة الفيديو الرسمي</a>
+          <a href="#developer" class="btn btn-ghost" data-ar="التواصل مع المطور" data-en="Contact Developer">التواصل مع المطور</a>
+        </div>
+
+        <div id="video" class="video-wrap">
+          <video controls playsinline preload="metadata" poster="https://i.postimg.cc/mgF69RnC/yr-00.png">
+            <source src="https://files.catbox.moe/f7cxnk.mp4" type="video/mp4" />
+          </video>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-ar="قدرات تقنية متكاملة" data-en="Complete AI Capabilities">قدرات تقنية متكاملة</h2>
+          <p data-ar="بنية برمجية حديثة بـ Kotlin وJetpack Compose وFirebase وRoom." data-en="Engineered natively with Kotlin, Jetpack Compose, Firebase & Room.">
+            بنية برمجية حديثة بـ Kotlin وJetpack Compose وFirebase وRoom.
+          </p>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <span class="tag">MULTI-PROVIDER</span>
+            <h3 data-ar="تعدد مزودي النماذج" data-en="Multi-Provider AI Routing">تعدد مزودي النماذج</h3>
+            <p data-ar="تكامل مباشر مع Gemini 4 Hydrogen وFlash-Lite (عبر Firebase AI Logic بدون API Key)، وOllama بتوزيع الحمل، وOpenAI/OpenRouter/Groq/vLLM/LiteLLM."
+               data-en="Direct integration with Gemini 4 Hydrogen & Flash-Lite failover via Firebase AI Logic, load-balanced Ollama clusters, and OpenAI/OpenRouter/Groq/vLLM/LiteLLM.">
+              تكامل مباشر مع Gemini 4 Hydrogen وFlash-Lite (عبر Firebase AI Logic بدون API Key)، وOllama بتوزيع الحمل، وOpenAI/OpenRouter/Groq/vLLM/LiteLLM.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">HYBRID RAG</span>
+            <h3 data-ar="قواعد المعرفة والبحث الهجين" data-en="Knowledge Bases & Hybrid RAG">قواعد المعرفة والبحث الهجين</h3>
+            <p data-ar="تقطيع مستندات TXT/MD/PDF مع Chunk Size وOverlap، متجهات محلية في Room، دمج البحث الدلالي والكلمات المفتاحية، وإعادة ترتيب النتائج مع الاستشهاد بالمصادر."
+               data-en="Chunk TXT/MD/PDF files with configurable size & overlap, index vectors locally in Room, run hybrid semantic + keyword search with reranking & inline citations.">
+              تقطيع مستندات TXT/MD/PDF مع Chunk Size وOverlap، متجهات محلية في Room، دمج البحث الدلالي والكلمات المفتاحية، وإعادة ترتيب النتائج مع الاستشهاد بالمصادر.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">MULTIMODAL</span>
+            <h3 data-ar="محادثة غنية ومتعددة الوسائط" data-en="Rich Multimodal Chat">محادثة غنية ومتعددة الوسائط</h3>
+            <p data-ar="عرض Markdown مع تمييز الأكواد وزر نسخ سريع، معادلات LaTeX، رسوم بيانية Canvas، إرفاق الصور والملفات، STT/TTS، ومكتبة المطالبات Prompts."
+               data-en="Syntax-highlighted Markdown code blocks with one-tap copy, LaTeX math cards, native Canvas charts, Photo Picker vision, STT/TTS voice & Prompts Library.">
+              عرض Markdown مع تمييز الأكواد وزر نسخ سريع، معادلات LaTeX، رسوم بيانية Canvas، إرفاق الصور والملفات، STT/TTS، ومكتبة المطالبات Prompts.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">ARENA</span>
+            <h3 data-ar="التقييمات ولوحة المتصدرين" data-en="Evaluations & Model Arena">التقييمات ولوحة المتصدرين</h3>
+            <p data-ar="مقارنة جنباً إلى جنب بين نموذجين بنظام Arena مع تصويت فوري، إعجاب/عدم إعجاب، وسجل تعليقات ووسوم يغذّي لوحة المتصدرين."
+               data-en="Side-by-side Arena battles between two live models with voting, thumbs feedback, tags, and a real-time ranked Leaderboard.">
+              مقارنة جنباً إلى جنب بين نموذجين بنظام Arena مع تصويت فوري، إعجاب/عدم إعجاب، وسجل تعليقات ووسوم يغذّي لوحة المتصدرين.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">WEB & HOOKS</span>
+            <h3 data-ar="البحث المباشر وWebhooks" data-en="Live Web Search & Webhooks">البحث المباشر وWebhooks</h3>
+            <p data-ar="دعم DuckDuckGo وSearXNG وBrave وGoogle PSE وTavily، مع خطوط Pipelines وFilters وإشعارات Slack وDiscord وTelegram."
+               data-en="Live web grounding via DuckDuckGo, SearXNG, Brave, Google PSE & Tavily, plus middleware Pipelines/Filters and Slack/Discord/Telegram webhooks.">
+              دعم DuckDuckGo وSearXNG وBrave وGoogle PSE وTavily، مع خطوط Pipelines وFilters وإشعارات Slack وDiscord وTelegram.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">BILINGUAL RTL</span>
+            <h3 data-ar="العربية والإنجليزية والوضع الداكن" data-en="Bilingual AR/EN RTL & Themes">العربية والإنجليزية والوضع الداكن</h3>
+            <p data-ar="تبديل فوري بين العربية (RTL) والإنجليزية (LTR)، خطوط Cairo وSpace Grotesk وJetBrains Mono، ووضع داكن/فاتح بألوان مخصصة."
+               data-en="Instant Arabic (RTL) & English (LTR) switching with Cairo, Space Grotesk & JetBrains Mono fonts plus dark/light themes & accent presets.">
+              تبديل فوري بين العربية (RTL) والإنجليزية (LTR)، خطوط Cairo وSpace Grotesk وJetBrains Mono، ووضع داكن/فاتح بألوان مخصصة.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="admin">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-ar="لوحة تحكم المسؤول (Admin Panel)" data-en="Admin Control Panel">لوحة تحكم المسؤول (Admin Panel)</h2>
+          <p data-ar="تحكم كامل محمي بقواعد أمان Firestore RBAC." data-en="Complete system governance protected by zero-trust Firestore RBAC.">
+            تحكم كامل محمي بقواعد أمان Firestore RBAC.
+          </p>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <span class="tag">RBAC</span>
+            <h3 data-ar="المستخدمون والمجموعات" data-en="Users & Work Groups">المستخدمون والمجموعات</h3>
+            <p data-ar="إدارة أدوار Admin / User / Pending، مراقبة النشاط، إنشاء مجموعات عمل بصلاحيات دقيقة للنماذج وRAG والأدوات والتصدير."
+               data-en="Manage Admin/User/Pending roles, monitor activity & chat counts, and create work groups with granular feature permissions.">
+              إدارة أدوار Admin / User / Pending، مراقبة النشاط، إنشاء مجموعات عمل بصلاحيات دقيقة للنماذج وRAG والأدوات والتصدير.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">SYSTEM</span>
+            <h3 data-ar="إعدادات النظام والنسخ الاحتياطي" data-en="System Settings & Backup">إعدادات النظام والنسخ الاحتياطي</h3>
+            <p data-ar="تفعيل التسجيل، توليد مفاتيح API، إدارة اللافتات التحذيرية، ضبط محركات الصور والصوت (STT/TTS)، وتصدير/استيراد JSON كامل."
+               data-en="Toggle sign-ups, generate hashed API keys, publish announcement banners, configure Image/STT/TTS engines, and export/import full JSON backups.">
+              تفعيل التسجيل، توليد مفاتيح API، إدارة اللافتات التحذيرية، ضبط محركات الصور والصوت (STT/TTS)، وتصدير/استيراد JSON كامل.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ondevice">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-ar="الذكاء الاصطناعي المحلي (On-Device AI)" data-en="On-Device AI Engine">الذكاء الاصطناعي المحلي (On-Device AI)</h2>
+          <p data-ar="تكامل مع معمارية Google AI Edge / AICore ومحرك llama.cpp." data-en="Built for Android AICore (Gemini Nano) & llama.cpp native inference.">
+            تكامل مع معمارية Google AI Edge / AICore ومحرك llama.cpp.
+          </p>
+        </div>
+        <div class="mono-box" dir="ltr">
+<pre>Model:       Qwen2.5-1.5B-Instruct (Q4_K_M)
+Engine:      llama.cpp JNI Bridge + Android AICore (Gemini Nano)
+Memory Map:  use_mmap = true
+Template:    &lt;|im_start|&gt;system ... &lt;|im_end|&gt;\n&lt;|im_start|&gt;user ... &lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant
+Fallback:    Automatic Firebase AI Logic (gemini-3.5-flash-lite) when hardware lacks AICore</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="developer">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-ar="معلومات المطور والحسابات الرسمية" data-en="Developer Information & Official Channels">معلومات المطور والحسابات الرسمية</h2>
+          <p data-ar="Yousef Shaheen — تواصل مباشرة عبر جميع المنصات الرسمية أو البريد الإلكتروني." data-en="Yousef Shaheen — Connect directly via official social platforms or email.">
+            Yousef Shaheen — تواصل مباشرة عبر جميع المنصات الرسمية أو البريد الإلكتروني.
+          </p>
+        </div>
+        <div class="social-grid" dir="ltr">
+          <a class="social-card" href="https://www.tiktok.com/@zix8ii?_r=1&_d=f3c01a6371bii9&sec_uid=" target="_blank" rel="noopener">TikTok <span>↗</span></a>
+          <a class="social-card" href="https://www.facebook.com/share/19u4QUKFTL/" target="_blank" rel="noopener">Facebook <span>↗</span></a>
+          <a class="social-card" href="https://www.snapchat.com/add/fi1_oo?share_id=ez2rePla17Q&locale=ar-JO" target="_blank" rel="noopener">Snapchat <span>↗</span></a>
+          <a class="social-card" href="https://t.me/B0SS_S1" target="_blank" rel="noopener">Telegram <span>↗</span></a>
+          <a class="social-card" href="https://www.instagram.com/55.0?cplk=cGNucHY5bzlxYzl0" target="_blank" rel="noopener">Instagram <span>↗</span></a>
+          <a class="social-card" href="https://wa.link/lc6f5w" target="_blank" rel="noopener">WhatsApp <span>↗</span></a>
+          <a class="social-card" href="https://x.com/You_sh94" target="_blank" rel="noopener">X (Twitter) <span>↗</span></a>
+          <a class="social-card" href="https://www.threads.com/@1.0_v_?invite=0" target="_blank" rel="noopener">Threads <span>↗</span></a>
+          <a class="social-card" href="https://www.linkedin.com/in/yousef-z-445aba414?utm_source=share_via&utm_content=profile&utm_medium=member_android" target="_blank" rel="noopener">LinkedIn <span>↗</span></a>
+          <a class="social-card" href="https://discord.gg/kgwKFPTmZE" target="_blank" rel="noopener">Discord <span>↗</span></a>
+          <a class="social-card" href="https://youtube.com/@shaheenos?si=zhAQOa0MO2K6jKiS" target="_blank" rel="noopener">YouTube <span>↗</span></a>
+        </div>
+        <div class="email-bar" dir="ltr">
+          <a class="btn btn-primary" href="mailto:shaheen.group000@gmail.com">Gmail: shaheen.group000@gmail.com</a>
+          <a class="btn btn-ghost" href="mailto:shaheen.group000@yahoo.com">Yahoo: shaheen.group000@yahoo.com</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>© 2026 𝐆𝑳𝐎𝐂𝐊 𝐘𝐎𝐔𝐒𝐈𝐕𝐀𝐑 • Developed by Yousef Shaheen • MIT License</p>
+    </div>
+  </footer>
+
+  <script>
+    const btn = document.getElementById('langToggle');
+    let isAr = true;
+    btn.addEventListener('click', () => {
+      isAr = !isAr;
+      document.documentElement.lang = isAr ? 'ar' : 'en';
+      document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+      btn.textContent = isAr ? 'English / LTR' : 'العربية / RTL';
+      document.querySelectorAll('[data-ar][data-en]').forEach(el => {
+        el.textContent = isAr ? el.getAttribute('data-ar') : el.getAttribute('data-en');
+      });
+    });
+  </script>
+</body>
+</html>
