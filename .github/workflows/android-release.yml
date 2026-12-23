@@ -21,7 +21,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  JAVA_VERSION: '17'
   GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8'
   APP_DISPLAY_NAME: '𝙶𝙻𝙾𝙲𝙺 𝚈𝙾𝚄𝚂𝙸𝚅𝙰𝚁'
   ARTIFACT_PREFIX: 'GLOCK_YOUSIVAR'
@@ -42,7 +41,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -126,15 +125,22 @@ jobs:
           set -euo pipefail
           if [[ -n "${GOOGLE_SERVICES_JSON}" ]]; then
             printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
-            python3 -m json.tool app/google-services.json > /dev/null
+            if ! python3 -m json.tool app/google-services.json > /dev/null; then
+              echo "::error::GOOGLE_SERVICES_JSON is not valid JSON."
+              exit 1
+            fi
             echo "configured=true" >> "${GITHUB_OUTPUT}"
             echo "Firebase google-services.json written from GitHub Secrets and validated."
           elif [[ -f app/google-services.json ]]; then
+            if ! python3 -m json.tool app/google-services.json > /dev/null; then
+              echo "::error::app/google-services.json is not valid JSON."
+              exit 1
+            fi
             echo "configured=true" >> "${GITHUB_OUTPUT}"
             echo "Using existing app/google-services.json present in workspace."
           else
-            echo "configured=false" >> "${GITHUB_OUTPUT}"
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set. Building with MissingGoogleServicesStrategy.WARN."
+            echo "::error::Firebase configuration is required. Add the GOOGLE_SERVICES_JSON repository secret containing google-services.json."
+            exit 1
           fi
 
       - name: Configure release signing keystore (with safe temporary fallback)
@@ -274,18 +280,44 @@ jobs:
             OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release.apk"
             BUILD_VARIANT="release"
           else
-            echo "::warning::assembleRelease failed; attempting assembleDebug fallback to produce an installable CI artifact."
-            "${GRADLE_CMD}" assembleDebug \
+            echo "::warning::assembleRelease failed; retrying with R8 and resource shrinking disabled for diagnosis."
+            if "${GRADLE_CMD}" assembleRelease \
               -PversionName="${VERSION_NAME}" \
               -PversionCode="${VERSION_CODE}" \
-              --stacktrace
-            RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
-            if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-              echo "::error::Fallback debug APK was not found in app/build/outputs/apk/debug."
-              exit 1
+              -PdisableR8=true \
+              --stacktrace; then
+              RAW_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+              if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
+                echo "::error::Unminified release APK was not found in app/build/outputs/apk/release."
+                exit 1
+              fi
+              OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-no-r8.apk"
+              BUILD_VARIANT="release-no-r8"
+            else
+              echo "::warning::Unminified release build failed; attempting assembleDebug fallback."
+              if [[ ! -f debug.keystore ]]; then
+                keytool -genkeypair -noprompt \
+                  -keystore debug.keystore \
+                  -storepass android \
+                  -alias androiddebugkey \
+                  -keypass android \
+                  -keyalg RSA \
+                  -keysize 2048 \
+                  -validity 10000 \
+                  -dname "CN=Android Debug, OU=Android, O=Android, L=Mountain View, ST=California, C=US"
+              fi
+              "${GRADLE_CMD}" assembleDebug \
+                -PversionName="${VERSION_NAME}" \
+                -PversionCode="${VERSION_CODE}" \
+                --stacktrace
+              RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+              if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
+                echo "::error::Fallback debug APK was not found in app/build/outputs/apk/debug."
+                exit 1
+              fi
+              OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-debugfallback.apk"
+              BUILD_VARIANT="debug-fallback"
             fi
-            OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-debugfallback.apk"
-            BUILD_VARIANT="debug-fallback"
           fi
 
           cp "${RAW_APK}" "${OUT_APK}"

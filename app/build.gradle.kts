@@ -52,8 +52,9 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = true
-      isShrinkResources = true
+      val disableR8 = project.providers.gradleProperty("disableR8").orNull == "true"
+      isMinifyEnabled = !disableR8
+      isShrinkResources = !disableR8
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
