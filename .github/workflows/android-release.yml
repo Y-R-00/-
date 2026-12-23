@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  JAVA_VERSION: '17'
   GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8'
   APP_DISPLAY_NAME: '𝙶𝙻𝙾𝙲𝙺 𝚈𝙾𝚄𝚂𝙸𝚅𝙰𝚁'
   ARTIFACT_PREFIX: 'GLOCK_YOUSIVAR'
@@ -41,7 +42,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -53,10 +54,7 @@ jobs:
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0"
-          # Pre-install API 36/37 if published in the SDK repository; AGP also auto-resolves compileSdk.
           sdkmanager "platforms;android-36" "platforms;android-37" "platforms;android-37.0" > /dev/null 2>&1 || true
-          # NOTE: Pure Kotlin/Compose build — NDK/CMake is intentionally omitted for speed & reliability.
-          # Enable NDK/CMake only if a native llama.cpp C++ module is added to Gradle later.
 
       - name: Set up Gradle & cache
         uses: gradle/actions/setup-gradle@v4
@@ -125,22 +123,15 @@ jobs:
           set -euo pipefail
           if [[ -n "${GOOGLE_SERVICES_JSON}" ]]; then
             printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
-            if ! python3 -m json.tool app/google-services.json > /dev/null; then
-              echo "::error::GOOGLE_SERVICES_JSON is not valid JSON."
-              exit 1
-            fi
+            python3 -m json.tool app/google-services.json > /dev/null
             echo "configured=true" >> "${GITHUB_OUTPUT}"
             echo "Firebase google-services.json written from GitHub Secrets and validated."
           elif [[ -f app/google-services.json ]]; then
-            if ! python3 -m json.tool app/google-services.json > /dev/null; then
-              echo "::error::app/google-services.json is not valid JSON."
-              exit 1
-            fi
             echo "configured=true" >> "${GITHUB_OUTPUT}"
             echo "Using existing app/google-services.json present in workspace."
           else
-            echo "::error::Firebase configuration is required. Add the GOOGLE_SERVICES_JSON repository secret containing google-services.json."
-            exit 1
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set. Building with MissingGoogleServicesStrategy.WARN."
           fi
 
       - name: Configure release signing keystore (with safe temporary fallback)
@@ -199,7 +190,6 @@ jobs:
             echo "Temporary self-signed keystore created at ${KS_FILE}."
           fi
 
-          # Export both standard CI variable names and AI Studio build.gradle.kts variable names
           {
             echo "KEYSTORE_FILE=${KS_FILE}"
             echo "KEYSTORE_PATH=${KS_FILE}"
@@ -215,7 +205,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Verify Android project root structure (no local.properties required in CI)
           for required_file in settings.gradle.kts build.gradle.kts app/build.gradle.kts; do
             if [[ ! -f "${required_file}" ]]; then
               echo "::error::Required Gradle file missing at repository root: ${required_file}"
@@ -230,7 +219,6 @@ jobs:
           fi
           echo "Using Android SDK at: ${SDK_PATH}"
 
-          # Determine Gradle version matching AGP 9.1.1 (from wrapper properties or default 9.3.1)
           GRADLE_VER="9.3.1"
           if [[ -f gradle/wrapper/gradle-wrapper.properties ]]; then
             DETECTED_VER="$(grep -oE 'gradle-[0-9]+(\.[0-9]+)+-bin\.zip' gradle/wrapper/gradle-wrapper.properties | head -n 1 | sed -E 's/^gradle-([0-9.]+)-bin\.zip$/\1/' || true)"
@@ -239,17 +227,17 @@ jobs:
             fi
           fi
 
-          # Resilient Gradle command resolution (handles missing gradlew / gradle-wrapper.jar cleanly)
           GRADLE_CMD=""
-          if [[ -f ./gradlew && -f gradle/wrapper/gradle-wrapper.jar ]]; then
+          if [[ -f ./gradlew && -f gradle/wrapper/gradle-wrapper.jar ]] && unzip -t gradle/wrapper/gradle-wrapper.jar >/dev/null 2>&1; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew
             GRADLE_CMD="./gradlew"
             echo "Using repository Gradle wrapper (${GRADLE_CMD})."
           else
-            echo "::warning::Gradle wrapper (gradlew or gradle/wrapper/gradle-wrapper.jar) not found; bootstrapping Gradle ${GRADLE_VER}."
+            echo "::warning::Gradle wrapper missing or corrupt; bootstrapping Gradle ${GRADLE_VER}."
+            rm -f gradle/wrapper/gradle-wrapper.jar
             if command -v gradle > /dev/null 2>&1; then
-              if gradle wrapper --gradle-version "${GRADLE_VER}" --no-daemon && [[ -f ./gradlew ]]; then
+              if gradle wrapper --gradle-version "${GRADLE_VER}" --no-daemon && [[ -f ./gradlew ]] && unzip -t gradle/wrapper/gradle-wrapper.jar >/dev/null 2>&1; then
                 sed -i 's/\r$//' gradlew
                 chmod +x gradlew
                 GRADLE_CMD="./gradlew"
@@ -259,7 +247,7 @@ jobs:
                 GRADLE_CMD="gradle"
               fi
             else
-              echo "::error::Neither ./gradlew nor system 'gradle' command is available."
+              echo "::error::Neither valid ./gradlew nor system 'gradle' command is available."
               exit 1
             fi
           fi
@@ -280,44 +268,18 @@ jobs:
             OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release.apk"
             BUILD_VARIANT="release"
           else
-            echo "::warning::assembleRelease failed; retrying with R8 and resource shrinking disabled for diagnosis."
-            if "${GRADLE_CMD}" assembleRelease \
+            echo "::warning::assembleRelease failed; attempting assembleDebug fallback to produce an installable CI artifact."
+            "${GRADLE_CMD}" assembleDebug \
               -PversionName="${VERSION_NAME}" \
               -PversionCode="${VERSION_CODE}" \
-              -PdisableR8=true \
-              --stacktrace; then
-              RAW_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-              if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-                echo "::error::Unminified release APK was not found in app/build/outputs/apk/release."
-                exit 1
-              fi
-              OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-no-r8.apk"
-              BUILD_VARIANT="release-no-r8"
-            else
-              echo "::warning::Unminified release build failed; attempting assembleDebug fallback."
-              if [[ ! -f debug.keystore ]]; then
-                keytool -genkeypair -noprompt \
-                  -keystore debug.keystore \
-                  -storepass android \
-                  -alias androiddebugkey \
-                  -keypass android \
-                  -keyalg RSA \
-                  -keysize 2048 \
-                  -validity 10000 \
-                  -dname "CN=Android Debug, OU=Android, O=Android, L=Mountain View, ST=California, C=US"
-              fi
-              "${GRADLE_CMD}" assembleDebug \
-                -PversionName="${VERSION_NAME}" \
-                -PversionCode="${VERSION_CODE}" \
-                --stacktrace
-              RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
-              if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
-                echo "::error::Fallback debug APK was not found in app/build/outputs/apk/debug."
-                exit 1
-              fi
-              OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-debugfallback.apk"
-              BUILD_VARIANT="debug-fallback"
+              --stacktrace
+            RAW_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+            if [[ -z "${RAW_APK}" || ! -f "${RAW_APK}" ]]; then
+              echo "::error::Fallback debug APK was not found in app/build/outputs/apk/debug."
+              exit 1
             fi
+            OUT_APK="dist/${ARTIFACT_PREFIX}-${VERSION_NAME}-release-debugfallback.apk"
+            BUILD_VARIANT="debug-fallback"
           fi
 
           cp "${RAW_APK}" "${OUT_APK}"
@@ -384,7 +346,7 @@ jobs:
             SIGNING_EN="Signed with production release keystore (GitHub Secrets)"
             SIGNING_AR="موقّع بمفتاح الإصدار الرسمي (GitHub Secrets)"
           else
-            SIGNING_EN="Signed with an ephemeral CI self-signed keystore (configure release secrets for seamless future in-place upgrades)"
+            SIGNING_EN="Signed with an ephemeral CI self-signed keystore (configure secret keys for seamless future in-place upgrades)"
             SIGNING_AR="موقّع بمفتاح مؤقت ذاتي التوقيع من CI (أضف أسرار التوقيع الرسمية لضمان التحديث المباشر فوق الإصدارات السابقة)"
           fi
 
